@@ -53,12 +53,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OneFeed-win64
-          path: onefeed/dist/OneFeed-*-win64.zip
+          path: |
+            onefeed/dist/OneFeed-*-win64.zip
+            onefeed/dist/OneFeed-Setup-*-win64.exe
           if-no-files-found: error
 
       - name: 挂到 Release（只有 tag 触发时）
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: onefeed/dist/OneFeed-*-win64.zip
+          files: |
+            onefeed/dist/OneFeed-*-win64.zip
+            onefeed/dist/OneFeed-Setup-*-win64.exe
           generate_release_notes: true
