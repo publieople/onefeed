@@ -47,4 +47,4 @@
 
 - `uv run python tests/run_all.py --offline` 全过；
 - 冻结版 `dist/OneFeed/OneFeed.exe` 起服务后 `/api/feed?platform=douyin` 返回 6 条真实数据；
-- 安装包在沙箱 shell 里无法完成注册表写入（受限令牌），已用 `scripts/verify-installer.ps1` 在普通终端验证，说明见 `docs/plan-2026-12-05-distribution-and-douyin-cli.md` §4.9。
+- 安装包在普通 PowerShell 里跑 `scripts/verify-installer.ps1` 通过：静默安装 exit=0、7 个插件齐全、`/api/health` 200、静默卸载 exit=0（沙箱 shell 里写开始菜单与卸载键会被拒，原因见 `docs/plan-2026-12-05-distribution-and-douyin-cli.md` §4.9）。

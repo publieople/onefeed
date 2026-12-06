@@ -312,6 +312,7 @@ jobs:
   - 不覆盖 TEMP 时 exit=1（Inno 起不来）：shell 里起的 exe 写不进 `C:\Users\...\AppData\Local\Temp`，连日志都建不出来。
   - TEMP 指到仓库内可写目录后 exit=4：文件已全部装进目标目录，随后卡在 `创建目录 ...\Start Menu\Programs\OneFeed：错误 5 拒绝访问`，以及 `RegCreateKeyEx 失败；错误代码 5`（HKCU\...\Uninstall\{...}_is1）。Inno 日志自报 `User privileges: None`、`RedirectionGuard: enforcing`；换成交互令牌的计划任务重跑同样失败，是这台机器的 agent 会话被限制在可写范围内，不是安装包缺陷。
 - 因此补了 `scripts/verify-installer.ps1`：在普通 PowerShell 窗口里静默装到临时目录 → 校验 7 个插件 → 起服务请求 `/api/health` → 静默卸载；脚本把 TEMP 指到 `%USERPROFILE%\onefeed-verify-tmp`，默认找 0.4.0 安装包。跑通即视为安装包可用。
+- **2026-12-06 在普通 PowerShell 里实测通过**：`scripts/verify-installer.ps1` 报静默安装 exit=0、7 个插件（bilibili/douyin/juejin/v2ex/xiaohongshu/zhihu/zhihu-hot）、`/api/health` 200、卸载 exit=0；首次跑完 `dirExists=True` 是脚本把 `ONEFEED_HOME` 设在安装目录内留下的 `.home`，已改成放 `%USERPROFILE%\onefeed-verify-home` 并在收尾清理。
 - 打包产物本身已验证：`dist/OneFeed/OneFeed.exe` 冻结版起服务后 `/api/feed?platform=douyin` 真拉到 6 条；0.4.0 重建的 smoke 报 `version 0.4.0 / plugins 7 / 首页 OK`。
 ### 4.10 首启引导（3 步）——已实现
 
