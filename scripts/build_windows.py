@@ -20,6 +20,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+# CI 的 Windows runner 默认 cp1252 控制台，中文打印会直接抛 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGING = ROOT / "packaging" / ".staging"
 DIST = ROOT / "dist"

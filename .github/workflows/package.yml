@@ -45,9 +45,21 @@ jobs:
           npm ci
           npm run build
 
+      - name: 安装 Inno Setup
+        run: choco install innosetup --no-progress -y
+
       - name: 打包（含冒烟测试）
         working-directory: onefeed
+        env:
+          PYTHONIOENCODING: utf-8
         run: uv run --with pyinstaller python scripts/build_windows.py
+
+      - name: 校验产物齐全
+        working-directory: onefeed
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem dist/OneFeed-*-win64.zip)) { throw '缺免安装 zip' }
+          if (-not (Get-ChildItem dist/OneFeed-Setup-*-win64.exe)) { throw '缺 Setup.exe（ISCC 没跑起来）' }
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
