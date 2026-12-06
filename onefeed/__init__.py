@@ -5,4 +5,4 @@ store（SQLite）→ api（HTTP）→ web（前端）。入口是 python -m onef
 """
 
 __all__ = ["__version__"]
-__version__ = "0.3.0.dev0"
+__version__ = "0.4.0"

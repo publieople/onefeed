@@ -5,12 +5,14 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { OutletCtx } from "../App";
 import {
   agentRuns,
+  checkAppUpdate,
   agentUndo,
   authRows as fetchAuthRows,
   getJSON,
   postJSON,
   putJSON,
   type AgentRunRow,
+  type AppUpdate,
   type AuthRow,
   type AuthState,
   type Health,
@@ -95,6 +97,13 @@ const STATE_TEXT: Record<string, { label: string; tone: string }> = {
   not_required: { label: "无需登录", tone: "bg-wash text-muted border-line" },
 };
 
+const PROBE_TEXT: Record<string, { label: string; tone: string }> = {
+  ok: { label: "有效", tone: "text-emerald-700 dark:text-emerald-300" },
+  invalid: { label: "已失效", tone: "text-red-600 dark:text-red-400" },
+  captcha: { label: "需验证", tone: "text-amber-700 dark:text-amber-300" },
+  unknown: { label: "无法确认", tone: "text-muted" },
+};
+
 const LOGIN_TEXT: Record<string, string> = {
   idle: "还没有打开登录窗口",
   opened: "登录窗口已打开，等你在 Chrome 里扫码",
@@ -132,10 +141,13 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
     document.title = "设置 · OneFeed";
   }, []);
   const [health, setHealth] = useState<Health | null>(null);
+  const [update, setUpdate] = useState<AppUpdate | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
   const [plugins, setPlugins] = useState<PluginsResponse | null>(null);
   const [auth, setAuth] = useState<Record<string, AuthState>>({});
   const [authRows, setAuthRows] = useState<string[]>([]);
   const [login, setLogin] = useState<Record<string, LoginStatus>>({});
+  const [probing, setProbing] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
   const [form, setForm] = useState<SettingsValues | null>(null);
   const [baseline, setBaseline] = useState("");
@@ -450,6 +462,24 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
     }
   };
 
+  // cookie 在 ≠ 服务端还认。这个按钮真的去平台问一次，慢但说得准。
+  const checkProbe = async (id: string) => {
+    setProbing((prev) => ({ ...prev, [id]: true }));
+    try {
+      const resp = await postJSON<{ ok: boolean; probe: AuthState["probe"] }>("/api/auth/" + id + "/probe");
+      const probe = resp.probe;
+      if (probe) {
+        setAuth((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], probe } } : prev));
+        flash((PROBE_TEXT[probe.state]?.label ?? "已检查") + " · " + (probe.message || ""));
+      }
+      void load();
+    } catch (err) {
+      flash((err as Error).message);
+    } finally {
+      setProbing((prev) => ({ ...prev, [id]: false }));
+    }
+  };
+
   const logout = async (id: string) => {
     const ok = await confirmDialog({
       title: "退出这个平台的登录？",
@@ -629,7 +659,43 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
               <button onClick={() => void load()} className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] text-muted hover:text-ink">
                 重新检查
               </button>
+              <button
+                disabled={updateBusy}
+                onClick={() => {
+                  setUpdateBusy(true);
+                  checkAppUpdate(true)
+                    .then(setUpdate)
+                    .catch((exc: unknown) =>
+                      setUpdate({ ok: false, current: health?.version ?? "", has_update: false, error: String(exc) }),
+                    )
+                    .finally(() => setUpdateBusy(false));
+                }}
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] text-muted hover:text-ink disabled:opacity-50"
+              >
+                {updateBusy ? "检查中…" : "检查更新"}
+              </button>
             </div>
+            {update ? (
+              <div className="mt-3 rounded-lg border border-line bg-paper px-3 py-2 text-[12px] text-muted">
+                {update.ok && update.has_update ? (
+                  <>
+                    <span className="text-ink">
+                      有新版本 v{update.latest}（当前 v{update.current}）
+                    </span>
+                    {update.url ? (
+                      <a href={update.url} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 text-ink underline">
+                        去下载
+                        <ExternalLink size={11} />
+                      </a>
+                    ) : null}
+                  </>
+                ) : update.ok ? (
+                  <>已是最新（v{update.current}）</>
+                ) : (
+                  <>暂时查不到新版本：{update.error ?? "网络不通"}</>
+                )}
+              </div>
+            ) : null}
           </SettingSection>
 
           <SettingSection
@@ -1036,6 +1102,15 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                               <RefreshCw size={11} className={pending ? "animate-spin" : ""} />
                               我已完成登录
                             </button>
+                            <button
+                              onClick={() => void checkProbe(id)}
+                              disabled={Boolean(probing[id])}
+                              title="真的去平台问一次登录态是否还有效（会开一次无头浏览器）"
+                              className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-ink disabled:opacity-50"
+                            >
+                              <RefreshCw size={11} className={probing[id] ? "animate-spin" : ""} />
+                              {probing[id] ? "检查中…" : "检查登录"}
+                            </button>
                             {state?.state === "available" ? (
                               <button
                                 onClick={() => void logout(id)}
@@ -1052,6 +1127,22 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
                       {login[id] ? LOGIN_TEXT[login[id].state] + (login[id].message ? " · " + login[id].message : "") : state?.message || "还没检查"}
                     </p>
+                    {state?.probe ? (
+                      <p className="mt-1 text-[12px] leading-relaxed text-fade">
+                        判活：
+                        <span className={PROBE_TEXT[state.probe.state]?.tone ?? "text-muted"}>
+                          {PROBE_TEXT[state.probe.state]?.label ?? "无法确认"}
+                        </span>
+                        {state.probe.message ? " · " + state.probe.message : ""}
+                        {typeof state.probe.age_sec === "number"
+                          ? "（" + (state.probe.age_sec < 90
+                              ? "刚刚"
+                              : state.probe.age_sec < 3600
+                                ? Math.round(state.probe.age_sec / 60) + " 分钟前"
+                                : Math.round(state.probe.age_sec / 3600) + " 小时前") + "检查）"
+                          : ""}
+                      </p>
+                    ) : null}
                     {state?.impact ? <p className="mt-1 text-[12px] leading-relaxed text-fade">{state.impact}</p> : null}
                     {state?.hint && !login[id] && state.hint !== state.message ? <p className="mt-1 text-[12px] text-fade">{state.hint}</p> : null}
                     {isCli && state?.command ? (

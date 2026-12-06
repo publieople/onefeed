@@ -475,6 +475,7 @@ export default function App() {
             <Routes location={location}>
               <Route path="/" element={<FeedPage ctx={ctx} />} />
               <Route path="/following" element={<FollowingPage ctx={ctx} />} />
+              <Route path="/collect" element={<FollowingPage ctx={ctx} mode="collect" />} />
               <Route path="/author/:platform/:accountId" element={<AuthorPage />} />
               <Route path="/item/:id" element={<ItemPage ctx={ctx} />} />
               <Route path="/market" element={<MarketPage ctx={ctx} />} />

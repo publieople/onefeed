@@ -138,8 +138,14 @@ class PluginHost:
             if "browser" in manifest.capabilities:
                 timeout = max(timeout, 92.0)
 
-        cmd = [sys.executable, "-m", "plugin_runtime.worker", str(manifest.path),
-               method, json.dumps(args or {}, ensure_ascii=False)]
+        if getattr(sys, "frozen", False):
+            # 冻结后 sys.executable 就是 OneFeed.exe：不能再走 -m（会被主程序 argparse 吃掉），
+            # 由 packaging/entry.py 的 --plugin-worker 分支转给 worker.main。
+            cmd = [sys.executable, "--plugin-worker", str(manifest.path),
+                   method, json.dumps(args or {}, ensure_ascii=False)]
+        else:
+            cmd = [sys.executable, "-m", "plugin_runtime.worker", str(manifest.path),
+                   method, json.dumps(args or {}, ensure_ascii=False)]
         env = clean_env()
         env["ONEFEED_SETTINGS"] = json.dumps(self.settings.get(plugin_id) or {}, ensure_ascii=False)
         # 让 worker 在宿主强杀前自己收尾：留 6s 给进程退出与结果写出

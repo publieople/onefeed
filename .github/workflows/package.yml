@@ -1,0 +1,64 @@
+name: package
+
+# 打 Windows 免安装包：push tag（v*）或手动触发。
+# 插件仓库 checkout 到同级目录，因为宿主默认从 ../onefeed-plugins/plugins 找插件。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: 取宿主
+        uses: actions/checkout@v4
+        with:
+          path: onefeed
+
+      - name: 取插件
+        uses: actions/checkout@v4
+        with:
+          repository: publieople/onefeed-plugins
+          path: onefeed-plugins
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: onefeed/web/package-lock.json
+
+      - name: 装 Python 依赖
+        working-directory: onefeed
+        run: uv sync --frozen
+
+      - name: 构建前端
+        working-directory: onefeed/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: 打包（含冒烟测试）
+        working-directory: onefeed
+        run: uv run --with pyinstaller python scripts/build_windows.py
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneFeed-win64
+          path: onefeed/dist/OneFeed-*-win64.zip
+          if-no-files-found: error
+
+      - name: 挂到 Release（只有 tag 触发时）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: onefeed/dist/OneFeed-*-win64.zip
+          generate_release_notes: true

@@ -192,16 +192,24 @@ function Row({
   );
 }
 
-export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
+export default function FollowingPage({ ctx, mode = "following" }: {
+  ctx: OutletCtx;
+  /** collect = 抖音收藏页；同步器、接口、文案都换一套，但列表/布局沿用关注流。 */
+  mode?: "following" | "collect";
+}) {
+  const isCollect = mode === "collect";
+  const base = isCollect ? "/api/collect" : "/api/following";
   useEffect(() => {
-    document.title = "关注 · OneFeed";
-  }, []);
+    document.title = isCollect ? "收藏 · OneFeed" : "关注 · OneFeed";
+  }, [isCollect]);
   const navigate = useNavigate();
   const location = useLocation();
 
   // tab 要进 URL：从「关注的人」点进作者页再返回时，得回到名单而不是跌回动态。
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab: "feed" | "accounts" = searchParams.get("tab") === "accounts" ? "accounts" : "feed";
+  const tab: "feed" | "accounts" = isCollect
+    ? "feed"
+    : searchParams.get("tab") === "accounts" ? "accounts" : "feed";
   const setTab = useCallback(
     (next: "feed" | "accounts") => {
       const params = new URLSearchParams(searchParams);
@@ -236,7 +244,7 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
     setLoading(true);
     const params = new URLSearchParams({ limit: "30" });
     if (filter !== "all") params.set("platform", filter);
-    getJSON<FollowingResponse>("/api/following?" + params.toString())
+    getJSON<FollowingResponse>(base + "?" + params.toString())
       .then((d) => {
         if (!alive) return;
         setData(d);
@@ -255,14 +263,14 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
     return () => {
       alive = false;
     };
-  }, [filter, tick]);
+  }, [filter, tick, base]);
 
   // 同步是后台线程：页面只轮询进度，跑完再重拉一页，不在主信息流上演出。
   useEffect(() => {
     let alive = true;
     const poll = async () => {
       try {
-        const resp = await getJSON<{ state: RunState }>("/api/following/progress");
+        const resp = await getJSON<{ state: RunState }>(base + "/progress");
         if (!alive) return;
         const state = resp.state;
         setProgress(state);
@@ -282,10 +290,12 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
       alive = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [base]);
 
   // 第一次打开且一条都没有：如果已经有平台登录，就自己同步一轮，别让用户对着一张空页发呆。
   useEffect(() => {
+    // 收藏没有「自动同步」：未登录时一轮要跑一分多钟才失败，先让用户自己点。
+    if (isCollect) return;
     if (!data || autoTried.current) return;
     if (data.syncing || data.total > 0) return;
     if (!data.platforms.some((p) => p.state === "ready")) return;
@@ -300,13 +310,13 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
         }
       })
       .catch((err: Error) => setNote(err.message));
-  }, [data]);
+  }, [data, isCollect]);
 
   const refresh = useCallback(
     async (force = false) => {
       setNote("");
       try {
-        const resp = await postJSON<{ ok: boolean; state: RunState }>("/api/following/refresh", {
+        const resp = await postJSON<{ ok: boolean; state: RunState }>(base + "/refresh", {
           platforms: filter === "all" ? undefined : [filter],
           force,
         });
@@ -320,17 +330,17 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
         setNote((err as Error).message);
       }
     },
-    [filter],
+    [filter, base],
   );
 
   const cancel = useCallback(async () => {
     try {
-      await postJSON("/api/following/cancel", {});
+      await postJSON(base + "/cancel", {});
       setProgress((prev) => (prev ? { ...prev, cancel_requested: true } : prev));
     } catch (err) {
       setNote((err as Error).message);
     }
-  }, []);
+  }, [base]);
 
   const loadMore = async () => {
     if (!next || loadingMore) return;
@@ -338,7 +348,7 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
     const params = new URLSearchParams({ limit: "30", cursor: next });
     if (filter !== "all") params.set("platform", filter);
     try {
-      const d = await getJSON<FollowingResponse>("/api/following?" + params.toString());
+      const d = await getJSON<FollowingResponse>(base + "?" + params.toString());
       setItems((prev) => {
         const seen = new Set(prev.map((i) => i.id));
         return prev.concat(d.items.filter((i) => !seen.has(i.id)));
@@ -433,11 +443,11 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
     <div className="pb-28 pt-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-[22px] font-semibold tracking-tight">关注</h1>
+          <h1 className="font-display text-[22px] font-semibold tracking-tight">{isCollect ? "收藏" : "关注"}</h1>
           <p className="mt-1 text-[12px] text-muted">
             {tab === "feed" ? (
               <>
-                你关注的人发了什么 · 平台原生关注流，不混推荐
+                {isCollect ? "你收藏的作品 · 抖音收藏页，登录后才同步" : "你关注的人发了什么 · 平台原生关注流，不混推荐"}
                 {data ? <span className="ml-2 text-fade">共 {data.total} 条</span> : null}
                 {lastSync ? <span className="ml-2 text-fade">· 上次同步 {timeAgo(lastSync)}</span> : null}
               </>
@@ -472,11 +482,12 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
             className="flex h-9 items-center gap-1.5 rounded-lg bg-solid px-3.5 text-[13px] font-medium text-solid-fg transition disabled:opacity-45"
           >
             <RefreshCw size={14} className={running ? "animate-spin" : ""} />
-            同步关注
+            {isCollect ? "同步收藏" : "同步关注"}
           </button>
         </div>
       </header>
 
+      {isCollect ? null : (
       <div className="mt-4 inline-flex items-center rounded-full border border-line bg-wash/40 p-0.5" role="tablist" aria-label="关注页视图">
         {([["feed", "动态"], ["accounts", "关注的人"]] as const).map(([id, label]) => (
           <button
@@ -493,6 +504,7 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
           </button>
         ))}
       </div>
+      )}
 
       {tab === "feed" ? (
         <>
@@ -591,11 +603,17 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
       ) : items.length === 0 ? (
         <div className="mt-8 rounded-xl border border-line bg-paper px-5 py-10 text-center">
           <p className="text-[14px] font-medium text-ink">
-            {running ? "正在同步你关注的人…" : filter === "all" ? "关注流还没有内容" : "这个平台还没有关注流内容"}
+            {running
+              ? (isCollect ? "正在同步你的收藏…" : "正在同步你关注的人…")
+              : filter === "all"
+                ? (isCollect ? "收藏还没有内容" : "关注流还没有内容")
+                : (isCollect ? "这个平台还没有收藏内容" : "这个平台还没有关注流内容")}
           </p>
           <p className="mx-auto mt-1.5 max-w-[440px] text-[12px] leading-relaxed text-muted">
             {ready.length
-              ? "点「同步关注」去平台上抓一轮；抓不到会在这里说清楚原因，不会拿推荐流冒充。"
+              ? (isCollect
+                  ? "点「同步收藏」去抖音收藏页抓一轮；抓不到会在这里说清楚原因，不会拿推荐流冒充。"
+                  : "点「同步关注」去平台上抓一轮；抓不到会在这里说清楚原因，不会拿推荐流冒充。")
               : "先在上面的状态里把平台装好、登录好，再回来同步。"}
           </p>
           <button
@@ -604,7 +622,7 @@ export default function FollowingPage({ ctx }: { ctx: OutletCtx }) {
             className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] text-ink transition hover:bg-wash disabled:opacity-45"
           >
             <RefreshCw size={14} />
-            {running ? "正在同步…" : "同步关注"}
+            {running ? "正在同步…" : (isCollect ? "同步收藏" : "同步关注")}
           </button>
         </div>
       ) : layout === "timeline" ? (

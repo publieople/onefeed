@@ -52,3 +52,9 @@ docs/submission/*.zip
 
 # 临时提交信息
 .git-commit-msg.tmp
+# 打包中间产物
+build/
+packaging/.staging/
+_research/
+debug.log
+onefeed-demo-*/

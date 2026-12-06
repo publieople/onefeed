@@ -1,10 +1,10 @@
-"""关注流同步器（2026-11-24）。
+"""个人化流同步器（2026-11-24，2026-12-06 起兼跑收藏）。
 
 和主信息流的 RefreshRunner 刻意分开：
 - 主信息流问的是「平台今天推荐什么」，关注流问的是「我关注的人发了什么」，
   两条流的冷却、失败、进度都不该互相污染；
 - 关注流是个人化数据，必须登录，抓取更慢，不能跟着顶栏刷新按钮一起跑；
-- 状态只在关注页里说，主信息流的刷新演出不知道它存在。
+- 状态只在关注/收藏页里说，主信息流的刷新演出不知道它存在。
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any, Iterable
 
 from plugin_runtime.host import PluginHost
 
+from . import auth as auth_mod
 from . import smart
 
 FOLLOWING_FEED = "following"
@@ -35,10 +36,15 @@ def _item_ids(items: Iterable[Any]) -> list[str]:
 
 
 class FollowingRunner:
-    def __init__(self, store, host: PluginHost | None = None, limit: int = 12) -> None:
+    def __init__(self, store, host: PluginHost | None = None, limit: int = 12,
+                 feed: str = FOLLOWING_FEED) -> None:
         self.store = store
         self.host = host or PluginHost()
         self.limit = max(1, min(int(limit), 50))
+        # 同一个同步器跑两条个人化流：关注流和收藏。只有 feed 标签与文案不同，
+        # 冷却、失败、进度按标签分开记，互不污染。
+        self.feed = str(feed or FOLLOWING_FEED)
+        self.label = {FOLLOWING_FEED: "关注流", "collect": "收藏"}.get(self.feed, self.feed)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._state: dict[str, Any] = {
@@ -46,7 +52,7 @@ class FollowingRunner:
             "done": 0, "total": 0, "plugins": {}, "error": "",
             "phase": "idle", "new_total": 0, "cancelled": 0,
             "source": "user", "owner": "", "cancel_requested": False,
-            "feed": FOLLOWING_FEED,
+            "feed": self.feed,
         }
 
     # ------------------------------------------------------------ 对外
@@ -57,10 +63,10 @@ class FollowingRunner:
             return []
 
     def platform_ids(self) -> list[str]:
-        return [m.id for m in self.manifests() if FOLLOWING_FEED in m.feed_ids()]
+        return [m.id for m in self.manifests() if self.feed in m.feed_ids()]
 
     def supports(self, plugin_id: str) -> bool:
-        return any(m.id == plugin_id and FOLLOWING_FEED in m.feed_ids()
+        return any(m.id == plugin_id and self.feed in m.feed_ids()
                    for m in self.manifests())
 
     def snapshot(self) -> dict[str, Any]:
@@ -72,7 +78,7 @@ class FollowingRunner:
             return bool(self._state["running"])
 
     def last_runs(self) -> dict[str, dict[str, Any]]:
-        return self.store.following_run_stats(FOLLOWING_FEED)
+        return self.store.following_run_stats(self.feed)
 
     def cooldown_left(self, plugin_id: str) -> int:
         stat = self.last_runs().get(plugin_id) or {}
@@ -87,11 +93,11 @@ class FollowingRunner:
         with self._lock:
             if self._state["running"]:
                 if self._state.get("owner") != owner or not owner:
-                    self._state["error"] = "关注流正在同步，等这一轮跑完"
+                    self._state["error"] = f"{self.label}正在同步，等这一轮跑完"
                 return False, json.loads(json.dumps(self._state))
 
             manifests = self.manifests()
-            supported = {m.id: m for m in manifests if FOLLOWING_FEED in m.feed_ids()}
+            supported = {m.id: m for m in manifests if self.feed in m.feed_ids()}
             wanted = [str(x) for x in (platforms or []) if str(x)]
             if wanted:
                 missing = [pid for pid in wanted if pid not in supported]
@@ -104,8 +110,8 @@ class FollowingRunner:
                     "running": False, "phase": "empty", "started_at": 0,
                     "finished_at": int(time.time()), "done": 0, "total": 0,
                     "plugins": {}, "new_total": 0, "cancelled": 0,
-                    "error": ("这些平台还没有关注流支持" if missing
-                              else "没有可同步的关注流插件"),
+                    "error": (f"这些平台还没有{self.label}支持" if missing
+                              else f"没有可同步的{self.label}插件"),
                     "source": source, "owner": owner, "cancel_requested": False,
                 })
                 return False, json.loads(json.dumps(self._state))
@@ -138,10 +144,10 @@ class FollowingRunner:
                             for pid in active},
                 "error": "", "phase": "fetching", "new_total": 0, "cancelled": 0,
                 "source": source, "owner": owner, "cancel_requested": False,
-                "feed": FOLLOWING_FEED,
+                "feed": self.feed,
             }
             self._thread = threading.Thread(target=self._run, args=(active,),
-                                            name="onefeed-following", daemon=True)
+                                            name=f"onefeed-{self.feed}", daemon=True)
             self._thread.start()
             return True, json.loads(json.dumps(self._state))
 
@@ -186,15 +192,18 @@ class FollowingRunner:
                         cancelled += 1
                         continue
                 self._set(pid, status="running")
-                run_id = self.store.start_following_run(pid, FOLLOWING_FEED)
+                run_id = self.store.start_following_run(pid, self.feed)
                 started = time.time()
                 try:
+                    blocked = auth_mod.login_gate(pid)
+                    if blocked:
+                        raise RuntimeError(f"{self.label}要登录：{blocked}")
                     items = self._load(pid)
                     known = self.store.item_ids(_item_ids(items))
                     fresh = sum(1 for i in _item_ids(items) if i not in known)
                     if items:
                         self.store.upsert_items(items)
-                        self.store.mark_feed_items(items, FOLLOWING_FEED)
+                        self.store.mark_feed_items(items, self.feed)
                     self.store.finish_following_run(run_id, True, len(items), fresh)
                     self._set(pid, status="ok", count=len(items), new_count=fresh,
                               ms=int((time.time() - started) * 1000), error="")
@@ -202,7 +211,9 @@ class FollowingRunner:
                         self._state["new_total"] += fresh
                 except Exception as exc:
                     failed += 1
-                    message = f"{type(exc).__name__}: {exc}"[:300]
+                    # 登录闸抛的是给人看的话，别再顶一个 "RuntimeError:"
+                    message = (str(exc)[:300] if isinstance(exc, RuntimeError)
+                               else f"{type(exc).__name__}: {exc}"[:300])
                     self.store.finish_following_run(run_id, False, 0, 0, message)
                     self._set(pid, status="failed", error=message,
                               ms=int((time.time() - started) * 1000))
@@ -229,7 +240,7 @@ class FollowingRunner:
                     state["phase"] = "cancelled"
                 elif failed and failed == len(state["plugins"]):
                     state["phase"] = "failed"
-                    state["error"] = "这一轮没同步到关注内容"
+                    state["error"] = f"这一轮没同步到{self.label}内容"
                 elif failed:
                     state["phase"] = "partial"
                     state["error"] = f"{failed} 个平台没同步成功"
@@ -238,8 +249,8 @@ class FollowingRunner:
 
     def _load(self, pid: str) -> list[Any]:
         if getattr(self.host, "demo", False):
-            raise RuntimeError("演示模式没有关注流样例")
-        return self.host.pull(pid, feed_id=FOLLOWING_FEED, limit=self.limit)
+            raise RuntimeError(f"演示模式没有{self.label}样例")
+        return self.host.pull(pid, feed_id=self.feed, limit=self.limit)
 
 
 ACCOUNTS_FEED = "accounts"
@@ -406,6 +417,9 @@ class AccountsRunner:
                 run_id = self.store.start_following_run(pid, ACCOUNTS_FEED)
                 started = time.time()
                 try:
+                    blocked = auth_mod.login_gate(pid)
+                    if blocked:
+                        raise RuntimeError(f"关注名单要登录：{blocked}")
                     accounts = self._load(pid)
                     stored = self.store.upsert_following_accounts(pid, accounts, complete=True)
                     self.store.finish_following_run(run_id, True, stored, 0)
@@ -415,7 +429,9 @@ class AccountsRunner:
                         self._state["accounts"] += stored
                 except Exception as exc:
                     failed += 1
-                    message = f"{type(exc).__name__}: {exc}"[:300]
+                    # 登录闸抛的是给人看的话，别再顶一个 "RuntimeError:"
+                    message = (str(exc)[:300] if isinstance(exc, RuntimeError)
+                               else f"{type(exc).__name__}: {exc}"[:300])
                     self.store.finish_following_run(run_id, False, 0, 0, message)
                     self._set(pid, status="failed", error=message,
                               ms=int((time.time() - started) * 1000))

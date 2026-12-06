@@ -10,7 +10,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+import urllib.error
 import urllib.parse
+import urllib.request
 
 from fastapi import APIRouter, Body, Header, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -64,6 +66,11 @@ def _runner(request: Request) -> RefreshRunner:
 
 def _following_runner(request: Request) -> FollowingRunner:
     return request.app.state.following
+
+
+def _collect_runner(request: Request) -> FollowingRunner:
+    """收藏流复用关注流同步器，只是 feed 标签不同。"""
+    return request.app.state.collect
 
 def _accounts_runner(request: Request) -> AccountsRunner:
     return request.app.state.accounts
@@ -132,16 +139,21 @@ def _looks_like_login_error(text: str) -> bool:
     return any(word in low for word in ("登录", "login", "未登录", "认证", "cookie"))
 
 
-def _following_platforms(request: Request) -> dict[str, Any]:
-    runner = _following_runner(request)
+def _following_platforms(request: Request, feed: str = FOLLOWING_FEED,
+                        platforms: tuple[str, ...] | None = None) -> dict[str, Any]:
+    """某条个人化流（关注/收藏）的平台状态。feed 决定冷却账本，platforms 决定展示哪些。"""
+    runner = _following_runner(request) if feed == FOLLOWING_FEED else _collect_runner(request)
     store = _store(request)
     manifests = {m.id: m for m in runner.manifests()}
     installed = {str(p["id"]) for p in store.list_plugins()}
     stats = runner.last_runs()
-    counts = {str(r["platform"]): r for r in store.following_counts(FOLLOWING_FEED)}
+    counts = {str(r["platform"]): r for r in store.following_counts(feed)}
     rows: list[dict[str, Any]] = []
     supported_ids = set(runner.platform_ids())
-    for pid in FOLLOWING_PLATFORMS:
+    # 收藏目前只有抖音有；平台列表按插件实际声明走，没声明的平台不必占位。
+    wanted = platforms if platforms is not None else (
+        FOLLOWING_PLATFORMS if feed == FOLLOWING_FEED else tuple(sorted(supported_ids)))
+    for pid in wanted:
         manifest = manifests.get(pid)
         label = (manifest.name if manifest is not None and manifest.name
                  else FOLLOWING_LABELS.get(pid, pid))
@@ -182,8 +194,8 @@ def _following_platforms(request: Request) -> dict[str, Any]:
     except Exception:
         errors = []
     return {"platforms": rows, "plugin_errors": errors,
-            "counts": store.following_counts(FOLLOWING_FEED),
-            "count": store.following_count(FOLLOWING_FEED),
+            "counts": store.following_counts(feed),
+            "count": store.following_count(feed),
             "syncing": runner.running(), "progress": runner.snapshot()}
 
 
@@ -449,6 +461,62 @@ def following_cancel(request: Request, body: dict[str, Any] | None = Body(None))
     owner = str((body or {}).get("owner") or "") or None
     return {"ok": _following_runner(request).cancel(owner=owner)}
 
+@router.get("/collect")
+def collect(
+    request: Request,
+    kind: str | None = Query(None),
+    author: str | None = Query(None),
+    cursor: str | None = Query(None),
+    limit: int = Query(30, ge=1, le=100),
+) -> dict:
+    """收藏流：抖音收藏页的内容，只有登录后抓得到。
+
+    和关注流共用一张 item_feeds 表，靠 feed=\"collect\" 分开；分页、标记、隐藏
+    这些行为全部沿用关注流那一套，前端不必另写一份。
+    """
+    store = _store(request)
+    rows, next_cursor = store.following_page(feed="collect", kind=kind, author=author,
+                                             cursor=cursor, limit=limit)
+    meta = _following_platforms(request, feed="collect")
+    return {"items": rows, "next": next_cursor, "count": len(rows),
+            "platforms": meta["platforms"], "plugin_errors": meta["plugin_errors"],
+            "counts": meta["counts"], "total": meta["count"],
+            "syncing": meta["syncing"], "progress": meta["progress"]}
+
+
+@router.post("/collect/refresh")
+def collect_refresh(request: Request, body: dict[str, Any] | None = Body(None)) -> dict:
+    body = body or {}
+    platforms = body.get("platforms")
+    if isinstance(platforms, str):
+        platforms = [p.strip() for p in platforms.split(",") if p.strip()]
+    if platforms is not None and not isinstance(platforms, list):
+        raise HTTPException(status_code=422, detail={
+            "code": "bad_platforms", "message": "platforms 必须是数组",
+            "hint": '例：{"platforms": ["douyin"]}'})
+    runner = _collect_runner(request)
+    ok, state = runner.trigger(
+        platforms=[str(p) for p in platforms] if platforms else None,
+        force=bool(body.get("force")),
+        source=str(body.get("source") or "user"),
+        owner=str(body.get("owner") or ""),
+    )
+    if not ok and state.get("running"):
+        raise HTTPException(status_code=409, detail={
+            "code": "collect_running", "message": f"{runner.label}正在同步",
+            "hint": "等这一轮跑完；收藏页会自己刷新"})
+    return {"ok": ok, "state": state}
+
+
+@router.get("/collect/progress")
+def collect_progress(request: Request) -> dict:
+    return {"state": _collect_runner(request).snapshot()}
+
+
+@router.post("/collect/cancel")
+def collect_cancel(request: Request, body: dict[str, Any] | None = Body(None)) -> dict:
+    owner = str((body or {}).get("owner") or "") or None
+    return {"ok": _collect_runner(request).cancel(owner=owner)}
 
 
 def _sse(event: dict[str, Any]) -> str:
@@ -621,6 +689,69 @@ def health(request: Request) -> dict:
         "needs_attention": health_rows["needs_attention"],
     }
 
+
+# 应用更新检查：打 GitHub releases，6 小时缓存；网络不通只回 error，绝不挡住主流程。
+_APP_UPDATE_CACHE: dict[str, Any] = {"at": 0.0, "data": None}
+_APP_UPDATE_TTL = 6 * 3600
+_APP_REPO = "publieople/onefeed"
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    """把 0.4.0 / 0.4.0.dev0 / v0.4.0 都收敛成可比较的数字序列。"""
+    nums: list[int] = []
+    for piece in str(text or "").lstrip("vV").split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if not digits:
+            break
+        nums.append(int(digits))
+    return tuple(nums)
+
+
+def _fetch_latest_release() -> dict[str, Any]:
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{_APP_REPO}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "OneFeed"},
+    )
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+@router.get("/app/update")
+def app_update(force: int = 0) -> dict:
+    """有没有新版本。断网/限频时返回 error，前端按「暂时查不到」展示。"""
+    now = time.time()
+    if not force and _APP_UPDATE_CACHE["data"] and now - _APP_UPDATE_CACHE["at"] < _APP_UPDATE_TTL:
+        return _APP_UPDATE_CACHE["data"]
+    base = {"current": __version__, "repo": _APP_REPO,
+            "releases_url": f"https://github.com/{_APP_REPO}/releases"}
+    try:
+        rel = _fetch_latest_release()
+    except urllib.error.HTTPError as exc:
+        # 仓库还没有任何 release 时 GitHub 回 404：这不是故障，别吓用户。
+        if exc.code == 404:
+            data = {**base, "ok": True, "has_update": False, "no_release": True,
+                    "checked_at": int(now)}
+        else:
+            data = {**base, "ok": False, "has_update": False,
+                    "error": f"HTTP {exc.code}: {exc.reason}"[:200]}
+        _APP_UPDATE_CACHE.update({"at": now, "data": data})
+        return data
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        data = {**base, "ok": False, "has_update": False,
+                "error": f"{type(exc).__name__}: {exc}"[:200]}
+        _APP_UPDATE_CACHE.update({"at": now, "data": data})
+        return data
+    latest = str(rel.get("tag_name") or "").lstrip("vV")
+    notes = str(rel.get("body") or "")
+    data = {
+        **base, "ok": True,
+        "latest": latest, "has_update": bool(latest) and _version_tuple(latest) > _version_tuple(__version__),
+        "url": rel.get("html_url"), "published_at": rel.get("published_at"),
+        "name": rel.get("name"), "notes": notes[:2000],
+        "checked_at": int(now),
+    }
+    _APP_UPDATE_CACHE.update({"at": now, "data": data})
+    return data
 
 def _mask(conf: dict[str, Any]) -> dict[str, Any]:
     """key 只进不出：前端只需要知道"配没配"，写接口照收。"""
@@ -1568,8 +1699,37 @@ def auth_rows() -> dict:
 
 
 @router.get("/auth/{plugin_id}")
-def auth(request: Request, plugin_id: str) -> dict:
-    """登录四态：not_required / available / need_login / error。"""
+def auth(plugin_id: str) -> dict:
+    """登录四态：not_required / available / need_login / error。
+
+    cookie 只说明「有过登录」；缓存里的判活结果（probe）才说明「现在还有效」。
+    判死时把这一行降级成 need_login，别让用户对着一个假绿点反复刷新。
+    """
+    data = _auth_state(plugin_id)
+    # 登录时留的快照（最多 5 份）：档案坏了能对照恢复，换机也能带走
+    data["snapshots"] = auth_mod.list_snapshots(plugin_id)
+    cached = auth_mod.cached_probe(plugin_id)
+    if not cached:
+        return data
+    data["probe"] = cached
+    state = cached.get("state")
+    if data.get("state") != "available":
+        return data
+    if state == "invalid":
+        data["state"] = "need_login"
+        data["message"] = "登录已失效：cookie 还在，但抖音已经不认这个会话了"
+        data["hint"] = "点「打开登录窗口」重新扫码；想再确认一次就点「检查登录」"
+    elif state == "captcha":
+        data["message"] = "已登录，但抖音要求先过人机验证"
+        data["hint"] = "在专用 Chrome 里完成滑块/验证码，再点「检查登录」"
+    elif state == "ok":
+        nick = str(cached.get("nickname") or "").strip()
+        data["message"] = "已登录（已验证有效" + (f"：{nick}" if nick else "") + "）"
+    return data
+
+
+def _auth_state(plugin_id: str) -> dict:
+    """只看本机文件与浏览器状态的登录态；不触网。"""
     info = auth_mod.describe(plugin_id)
     spec = auth_mod.SPECS.get(plugin_id)
     if spec is None:
@@ -1628,6 +1788,22 @@ def auth_login(plugin_id: str) -> dict:
             "code": "login_failed", "message": f"{type(exc).__name__}: {exc}"[:300],
             "hint": "关掉登录窗口重试；还不行就检查本机有没有 Chrome"})
     return {"ok": True, "login": result}
+
+
+@router.post("/auth/{plugin_id}/probe")
+def auth_probe(plugin_id: str) -> dict:
+    """真去平台问一次登录态是否有效（会开一次无头浏览器，约 5–15 秒）。"""
+    try:
+        result = auth_mod.probe(plugin_id)
+    except KeyError:
+        raise HTTPException(status_code=400, detail={
+            "code": "no_login_flow", "message": f"{plugin_id} 没有内置登录流程",
+            "hint": _login_flow_hint()})
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail={
+            "code": "probe_failed", "message": f"{type(exc).__name__}: {exc}"[:300],
+            "hint": "确认本机有 Chrome、采集没在跑，再试一次"})
+    return {"ok": True, "probe": result}
 
 
 @router.get("/auth/{plugin_id}/login/status")

@@ -743,28 +743,8 @@ class Capabilities:
         if path is None:
             self.log("warn", "没有 cookie 文件，按未登录抓取")
             return
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-        cookies = data.get("cookies") if isinstance(data, dict) else None
-        if isinstance(cookies, dict):   # 兼容 {name: value} 形式
-            cookies = [{"name": k, "value": v} for k, v in cookies.items()]
-        if not isinstance(cookies, list):
-            return
         default_domain = str(self.settings.get("cookieDomain") or ".douyin.com")
-        prepared = []
-        for c in cookies:
-            if not isinstance(c, dict) or not c.get("name"):
-                continue
-            prepared.append({
-                "name": c["name"], "value": c.get("value", ""),
-                "domain": c.get("domain") or default_domain,
-                "path": c.get("path") or "/",
-                "httpOnly": bool(c.get("httpOnly")),
-                "secure": bool(c.get("secure")),
-                "sameSite": c.get("sameSite") or "Lax",
-            })
+        prepared = _read_cookie_file(path, default_domain)
         if prepared:
             try:
                 ctx.add_cookies(prepared)
@@ -835,6 +815,101 @@ class Capabilities:
 def _which(name: str) -> str | None:
     from shutil import which
     return which(name) or which(name + ".exe")
+
+
+def _read_cookie_file(path: Path | None, default_domain: str) -> list[dict[str, Any]]:
+    """读宿主登录后落盘的 cookie 文件，转成 Playwright 能直接注入的形状。"""
+    if path is None:
+        return []
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    cookies = data.get("cookies") if isinstance(data, dict) else None
+    if isinstance(cookies, dict):   # 兼容 {name: value} 形式
+        cookies = [{"name": k, "value": v} for k, v in cookies.items()]
+    if not isinstance(cookies, list):
+        return []
+    prepared = []
+    for c in cookies:
+        if not isinstance(c, dict) or not c.get("name"):
+            continue
+        prepared.append({
+            "name": c["name"], "value": c.get("value", ""),
+            "domain": c.get("domain") or default_domain,
+            "path": c.get("path") or "/",
+            "httpOnly": bool(c.get("httpOnly")),
+            "secure": bool(c.get("secure")),
+            "sameSite": c.get("sameSite") or "Lax",
+        })
+    return prepared
+
+
+def probe_page(*, plugin_id: str, url: str, js: str, cookie_file: Path | None,
+               cookie_domain: str, timeout_ms: int = 25000,
+               settle_ms: int = 2500) -> dict[str, Any]:
+    """打开平台页面跑一段只读 JS，用来判断「登录态是不是真的还有效」。
+
+    与 capture 的区别：不拦响应、不滚动、只等页面稳定后 evaluate 一次。
+    登录判活必须走真实浏览器：只读 cookie 文件只能证明「有过登录」，
+    证明不了服务端还认不认这个会话。
+    """
+    from playwright.sync_api import sync_playwright
+
+    ensure_temp_env()
+    cdp_mode = browser_cdp.enabled()
+    profile = browser_profile(plugin_id)
+    guard = None
+    pw = sync_playwright().start()
+    ctx = None
+    page = None
+    try:
+        if cdp_mode:
+            browser_cdp.ensure()
+            _browser, ctx = browser_cdp.connect(pw)
+            page = ctx.new_page()
+        else:
+            guard = _ProfileGuard(profile)
+            guard.acquire(wait_s=60)
+            ctx = pw.chromium.launch_persistent_context(
+                user_data_dir=str(profile),
+                executable_path=_find_chrome(),
+                headless=True,
+                locale="zh-CN",
+                viewport={"width": 1280, "height": 900},
+                user_agent=UA,
+                args=["--disable-blink-features=AutomationControlled",
+                      "--window-size=1280,900"],
+            )
+            prepared = _read_cookie_file(cookie_file, cookie_domain)
+            if prepared:
+                try:
+                    ctx.add_cookies(prepared)
+                except Exception:
+                    pass
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+        page.wait_for_timeout(settle_ms)
+        value = page.evaluate(js)
+        return {"url": page.url, "value": value}
+    finally:
+        try:
+            if cdp_mode and page is not None:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+        finally:
+            try:
+                if not cdp_mode and ctx is not None:
+                    try:
+                        ctx.close()
+                    except Exception:
+                        pass
+            finally:
+                pw.stop()
+                if guard is not None:
+                    guard.release()
 
 
 def _find_chrome() -> str | None:

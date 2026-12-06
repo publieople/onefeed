@@ -244,9 +244,24 @@ export interface PluginsResponse {
   errors?: string[];
 }
 
+/** 服务端判活的结果：cookie 只说明「有过登录」，这里说明「现在还有效」 */
+export interface LoginProbe {
+  plugin?: string;
+  state: "ok" | "invalid" | "captcha" | "unknown";
+  message?: string;
+  checked_at?: number;
+  age_sec?: number;
+  fresh?: boolean;
+  nickname?: string;
+  supported?: boolean;
+  status_code?: number;
+  busy?: boolean;
+}
+
 export interface AuthState {
   plugin: string;
   state: "not_required" | "available" | "need_login" | "error";
+  probe?: LoginProbe;
   message?: string;
   hint?: string;
   can_login?: boolean;
@@ -989,6 +1004,25 @@ export interface Health {
   plugin_errors?: string[];
   /** failed + stale + unavailable 的平台数，顶栏据此常驻警示 */
   needs_attention?: number;
+}
+
+/** 应用自身版本检查：后端打 GitHub releases，6 小时缓存；ok=false 表示这次查不到。 */
+export interface AppUpdate {
+  ok: boolean;
+  current: string;
+  latest?: string;
+  has_update: boolean;
+  url?: string;
+  published_at?: string;
+  name?: string;
+  notes?: string;
+  checked_at?: number;
+  releases_url?: string;
+  error?: string;
+}
+
+export function checkAppUpdate(force = false): Promise<AppUpdate> {
+  return getJSON<AppUpdate>(`/app/update${force ? "?force=1" : ""}`);
 }
 
 export class ApiError extends Error {

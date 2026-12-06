@@ -157,6 +157,56 @@ def _sync_bili_credential(cookies: list[dict[str, Any]]) -> Path | None:
     return path
 
 
+SNAPSHOT_KEEP = 5
+
+
+def _snapshot_dir() -> Path:
+    return state_root() / "cookies" / "snapshots"
+
+
+def _write_snapshot(plugin_id: str, payload: dict[str, Any]) -> Path:
+    """登录成功后另存一份带时间戳的 cookie 快照，档案坏了/换机时能对照恢复。"""
+    folder = _snapshot_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    # 用纳秒做后缀：同一秒里连续登录两次也不能互相覆盖
+    path = folder / f"{plugin_id}-{time.time_ns()}.json"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    # 只留最近几份：快照是为了回滚，不是备份整个历史
+    olds = sorted(folder.glob(f"{plugin_id}-*.json"), key=lambda p: p.name, reverse=True)
+    for stale in olds[SNAPSHOT_KEEP:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return path
+
+
+def list_snapshots(plugin_id: str) -> list[dict[str, Any]]:
+    """已有的 cookie 快照（新的在前），设置页/排障用。"""
+    rows: list[dict[str, Any]] = []
+    folder = _snapshot_dir()
+    if not folder.is_dir():
+        return rows
+    for path in sorted(folder.glob(f"{plugin_id}-*.json"), reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        rows.append({
+            "name": path.name,
+            "saved_at": data.get("saved_at"),
+            "cookies": len(data.get("cookies") or []),
+            "bytes": path.stat().st_size,
+        })
+    return rows
+
+
 def _write_cookie_file(plugin_id: str, cookies: list[dict[str, Any]]) -> Path:
     keep = []
     for c in cookies:
@@ -171,11 +221,15 @@ def _write_cookie_file(plugin_id: str, cookies: list[dict[str, Any]]) -> Path:
             "secure": bool(c.get("secure")),
             "sameSite": c.get("sameSite", "Lax"),
         })
+    payload = {"plugin": plugin_id, "saved_at": int(time.time()),
+               "source": "browser-login", "cookies": keep}
     path = _cookie_path(plugin_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"plugin": plugin_id, "saved_at": int(time.time()),
-                                "source": "browser-login", "cookies": keep},
-                               ensure_ascii=False, indent=1), encoding="utf-8")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        _write_snapshot(plugin_id, payload)
+    except OSError:
+        pass          # 快照只是兜底，写不进去不能拖累登录本身
     return path
 
 
@@ -365,6 +419,7 @@ class _Session:
                           if str(c.get("name")) in wanted and str(c.get("value") or "")), None)
             if probe is not None:
                 path = _write_cookie_file(self.plugin_id, scoped)
+                invalidate_probe(self.plugin_id)
                 self.path = str(path)
                 self.cookie = str(probe.get("name"))
                 self.state = "ok"
@@ -482,6 +537,201 @@ def check(plugin_id: str) -> dict[str, Any]:
             "message": "还没打开登录窗口"}
 
 
+# ---- 登录判活 -------------------------------------------------------------
+# 判 cookie 只证明「有过登录」。要证明「服务端还认」必须去问平台自己的接口，
+# 问法跟 MyDouyin 一样：在真实页面的同源环境里 fetch profile/self。
+
+_DOUYIN_SELF_JS = """async () => {
+  const out = {status_code: null, status_msg: "", sec_uid: "", nickname: "", captcha: false, http: 0};
+  try {
+    // 抖音页面上常驻一个隐藏的验证容器，只看「有没有」会误判；必须看是否真的可见。
+    const node = document.querySelector(
+      'iframe[src*="verifycenter"], #vc_captcha_wrapper, .captcha_verify_container, .captcha-verify-container');
+    out.captcha = Boolean(node && node.getBoundingClientRect().width > 0
+      && getComputedStyle(node).display !== "none" && getComputedStyle(node).visibility !== "hidden");
+  } catch (e) {}
+  try {
+    const r = await fetch("/aweme/v1/web/user/profile/self/?device_platform=webapp&aid=6383&channel=channel_pc_web", {
+      credentials: "include", headers: {accept: "application/json"}
+    });
+    out.http = r.status;
+    const j = await r.json();
+    out.status_code = j.status_code;
+    out.status_msg = String(j.status_msg || j.message || "");
+    const u = j.user || (j.data && j.data.user) || {};
+    out.sec_uid = String(u.sec_uid || "");
+    out.nickname = String(u.nickname || "");
+  } catch (e) { out.error = String(e); }
+  return out;
+}"""
+
+PROBE_SPECS: dict[str, dict[str, Any]] = {
+    "douyin": {
+        "url": "https://www.douyin.com/",
+        "js": _DOUYIN_SELF_JS,
+        "cookies": ("sessionid", "sessionid_ss"),
+    },
+}
+
+PROBE_MAX_AGE = 6 * 3600      # 判活结果缓存 6 小时：抖音会话本身也就这个量级
+_PROBE_LOCKS: dict[str, threading.Lock] = {}
+_PROBE_LOCKS_GUARD = threading.Lock()
+
+
+def _probe_path(plugin_id: str) -> Path:
+    return state_root() / "probe" / f"{plugin_id}.json"
+
+
+def cached_probe(plugin_id: str) -> dict[str, Any] | None:
+    """上一次判活的结果；只读文件，不开浏览器。"""
+    try:
+        data = json.loads(_probe_path(plugin_id).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or not data.get("state"):
+        return None
+    age = int(time.time()) - int(data.get("checked_at") or 0)
+    data["age_sec"] = max(0, age)
+    data["fresh"] = age <= PROBE_MAX_AGE
+    return data
+
+
+def _save_probe(plugin_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    path = _probe_path(plugin_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+    return data
+
+
+def invalidate_probe(plugin_id: str) -> None:
+    """登录/登出后把判活结果作废：下一次同步或设置页会重新问平台。
+
+    不清的话，刚扫码登录完，同步前还会读到上一次的 invalid，
+    用户就会看到「明明登录了却说要我登录」。
+    """
+    try:
+        _probe_path(plugin_id).unlink()
+    except OSError:
+        pass
+
+
+def login_gate(plugin_id: str) -> str | None:
+    """同步个人化数据前的登录闸：返回要转告用户的话，None 表示放行。
+
+    抖音的 /follow 页对游客会兜底给推荐内容，插件抓下来当关注流返回，
+    等于把「推荐」混进了「关注」。所以必须先在宿主这层确认登录有效，
+    再让插件开浏览器；探测失败（unknown）时放行，避免因为一次网络抽风
+    把同步整个挡死。
+    """
+    if plugin_id not in PROBE_SPECS:
+        return None
+    cached = cached_probe(plugin_id)
+    data = cached if cached and cached.get("fresh") else probe(plugin_id)
+    state = str((data or {}).get("state") or "")
+    message = str((data or {}).get("message") or "").strip()
+    if state == "invalid":
+        return message or "登录已失效，需要重新扫码"
+    if state == "captcha":
+        return message or "平台要求先过人机验证"
+    return None
+
+
+def _classify_douyin(value: dict[str, Any], has_cookie: bool = True) -> tuple[str, str]:
+    """把 profile/self 的答复翻成四态：ok / invalid / captcha / unknown。
+
+    判定顺序很重要：status_code=8 是「没登录/已失效」的权威答复，
+    不能被页面上残留的验证容器推翻。
+    """
+    if value.get("error"):
+        return "unknown", "页面里没能发出判活请求：" + str(value.get("error"))[:160]
+    code = value.get("status_code")
+    msg = str(value.get("status_msg") or "").strip()
+    if code == 8:
+        if has_cookie:
+            return "invalid", "登录已失效：抖音返回 status_code=8，需要重新扫码"
+        return "invalid", "抖音未登录：本机没有可用的登录 cookie，先扫码"
+    if code == 0 and value.get("sec_uid"):
+        name = str(value.get("nickname") or "").strip()
+        return "ok", "登录有效" + (f"（{name}）" if name else "")
+    if code == 2154 or "验证" in msg:
+        return "captcha", "抖音要求先过人机验证" + (f"（{msg}）" if msg else "")
+    if value.get("captcha"):
+        return "captcha", "抖音弹了人机验证；去专用 Chrome 里完成验证再点一次「检查登录」"
+    if code is None:
+        return "unknown", "抖音没返回可解析的 JSON" + (f"（HTTP {value.get('http')}）" if value.get("http") else "")
+    return "unknown", f"抖音没给明确答复（status_code={code}" + (f"，{msg}" if msg else "") + "）"
+
+
+def probe(plugin_id: str) -> dict[str, Any]:
+    """真去平台问一次「我还登录着吗」，结果落盘供设置页复用。"""
+    spec = SPECS.get(plugin_id)
+    if spec is None:
+        raise KeyError(f"{plugin_id} 没有内置登录流程")
+    probe_spec = PROBE_SPECS.get(plugin_id)
+    now = int(time.time())
+    if probe_spec is None:
+        return {"plugin": plugin_id, "state": "unknown", "supported": False,
+                "message": "这个平台还没有在线判活接口，只能确认 cookie 是否存在",
+                "checked_at": now}
+
+    with _PROBE_LOCKS_GUARD:
+        lock = _PROBE_LOCKS.setdefault(plugin_id, threading.Lock())
+    if not lock.acquire(blocking=False):
+        cached = cached_probe(plugin_id) or {}
+        return {**cached, "plugin": plugin_id, "busy": True,
+                "message": "正在检查登录态，稍等几秒再看"}
+    # 有 cookie 文件（或 CDP 档案里有 sessionid）才算「登录过」；
+    # 没有的话 status_code=8 要说「未登录」，而不是「失效」。
+    has_cookie = False
+    try:
+        cookie_path = _cookie_path(plugin_id)
+        if plugin_id in ("douyin",):
+            has_cookie = bool(set(_cookie_names(plugin_id)) & set(probe_spec["cookies"]))
+        else:
+            has_cookie = cookie_path.is_file()
+        if not has_cookie and browser_cdp.enabled():
+            names = {n.lower() for n in browser_cdp.cookie_names(str(spec["domain"]))}
+            has_cookie = any(str(c).lower() in names for c in probe_spec["cookies"])
+    except Exception:
+        has_cookie = _cookie_path(plugin_id).is_file()
+
+    try:
+        from plugin_runtime.capabilities import probe_page
+
+        try:
+            result = probe_page(
+                plugin_id=plugin_id,
+                url=str(probe_spec["url"]),
+                js=str(probe_spec["js"]),
+                cookie_file=cookie_path if cookie_path.is_file() else None,
+                cookie_domain=str(spec["domain"]),
+            )
+        except Exception as exc:
+            state, message = "unknown", "打不开页面，无法确认登录态：" + f"{type(exc).__name__}: {exc}"[:200]
+            value: dict[str, Any] = {}
+        else:
+            value = result.get("value") if isinstance(result, dict) else {}
+            if not isinstance(value, dict):
+                value = {}
+            state, message = _classify_douyin(value, has_cookie=has_cookie)
+
+        data: dict[str, Any] = {"plugin": plugin_id, "state": state, "message": message,
+                                "checked_at": int(time.time()), "supported": True}
+        if value.get("sec_uid"):
+            data["sec_uid"] = str(value.get("sec_uid"))
+        if value.get("nickname"):
+            data["nickname"] = str(value.get("nickname"))
+        if value.get("status_code") is not None:
+            data["status_code"] = value.get("status_code")
+        return _save_probe(plugin_id, data)
+    finally:
+        lock.release()
+
 def session_state(plugin_id: str) -> str | None:
     session = _SESSIONS.get(plugin_id)
     return session.state if session is not None else None
@@ -500,6 +750,7 @@ def logout(plugin_id: str) -> dict[str, Any]:
     if cookie_path.exists():
         cookie_path.unlink()
         removed.append("cookie")
+    invalidate_probe(plugin_id)
 
     if plugin_id == "bilibili":
         cred_path = _bili_credential_path()

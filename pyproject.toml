@@ -1,6 +1,6 @@
 [project]
 name = "onefeed"
-version = "0.3.0.dev0"
+version = "0.4.0"
 description = "本地优先的多平台信息流宿主：插件采集，统一卡片呈现"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -16,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.27",
+    "pyinstaller>=6.22.3",
 ]
 
 [tool.uv]

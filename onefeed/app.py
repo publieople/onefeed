@@ -50,10 +50,18 @@ def create_app(store: Store | None = None, plugins_dir: Path | None = None) -> F
     # 关注页自己的同步按钮只推动 following 那一套。
     app.state.store.recover_following_runs()
     app.state.store.recover_following_runs("accounts")
+    app.state.store.recover_following_runs("collect")
     app.state.following = FollowingRunner(
         app.state.store,
         host=app.state.refresher.host,
         limit=int(conf.get("per_plugin_limit") or 12),
+    )
+    # 收藏是第三条个人化流：和关注流同一个同步器，只是 feed 标签换成 collect。
+    app.state.collect = FollowingRunner(
+        app.state.store,
+        host=app.state.refresher.host,
+        limit=int(conf.get("per_plugin_limit") or 12),
+        feed="collect",
     )
     # 关注名单是另一条账本：谁被我关注了，和「他们发了什么」分开同步。
     app.state.accounts = AccountsRunner(app.state.store, host=app.state.refresher.host)
