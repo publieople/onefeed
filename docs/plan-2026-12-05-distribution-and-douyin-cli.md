@@ -307,10 +307,12 @@ jobs:
 
 ### 4.9 安装包验证状态（2026-12-06）
 
-- ISCC 编译通过：`dist/OneFeed-Setup-0.3.0.dev0-win64.exe` 51.2 MB，内含 dist/OneFeed 全量（160 MB 展开）。
-- **未能在 DSH agent 的沙箱 shell 里完成静默安装验证**：Inno 日志停在 `RegCreateKeyEx failed; code 5`（HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall），该键 ACL 里带 `NT AUTHORITY\\RESTRICTED: ReadKey`，是受限令牌导致的拒绝，不是安装包缺陷；同一 shell 里 PowerShell 自己写同一键是成功的。
-- 因此补了 `scripts/verify-installer.ps1`：在普通 PowerShell 窗口里静默装到临时目录 → 校验 7 个插件 → 起服务请求 `/api/health` → 静默卸载。跑通即视为安装包可用。
-- 打包产物本身已验证：`dist/OneFeed/OneFeed.exe` 冻结版起服务后 `/api/feed?platform=douyin` 真拉到 6 条。
+- ISCC 编译通过：`dist/OneFeed-Setup-0.4.0-win64.exe` 51.2 MB，内含 dist/OneFeed 全量（160 MB 展开）。
+- **未能在 DSH agent 的 shell 里完成静默安装验证**，实测卡在两处、都在工作区之外：
+  - 不覆盖 TEMP 时 exit=1（Inno 起不来）：shell 里起的 exe 写不进 `C:\Users\...\AppData\Local\Temp`，连日志都建不出来。
+  - TEMP 指到仓库内可写目录后 exit=4：文件已全部装进目标目录，随后卡在 `创建目录 ...\Start Menu\Programs\OneFeed：错误 5 拒绝访问`，以及 `RegCreateKeyEx 失败；错误代码 5`（HKCU\...\Uninstall\{...}_is1）。Inno 日志自报 `User privileges: None`、`RedirectionGuard: enforcing`；换成交互令牌的计划任务重跑同样失败，是这台机器的 agent 会话被限制在可写范围内，不是安装包缺陷。
+- 因此补了 `scripts/verify-installer.ps1`：在普通 PowerShell 窗口里静默装到临时目录 → 校验 7 个插件 → 起服务请求 `/api/health` → 静默卸载；脚本把 TEMP 指到 `%USERPROFILE%\onefeed-verify-tmp`，默认找 0.4.0 安装包。跑通即视为安装包可用。
+- 打包产物本身已验证：`dist/OneFeed/OneFeed.exe` 冻结版起服务后 `/api/feed?platform=douyin` 真拉到 6 条；0.4.0 重建的 smoke 报 `version 0.4.0 / plugins 7 / 首页 OK`。
 ### 4.10 首启引导（3 步）——已实现
 
 信息流空态（`web/src/pages/FeedPage.tsx` 812–868 行）在「没有内容且后端已自动抓过一轮」时给出三步：

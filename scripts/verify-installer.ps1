@@ -1,13 +1,17 @@
-# OneFeed 安装包验证脚本（请在普通 PowerShell 窗口里跑，不要在 DSH agent shell 里跑）
+﻿# OneFeed 安装包验证脚本（请在普通 PowerShell 窗口里跑，不要在 DSH agent shell 里跑）
 # 用法: powershell -ExecutionPolicy Bypass -File scripts\verify-installer.ps1
 param(
-  [string]$Installer = "$PSScriptRoot\..\dist\OneFeed-Setup-0.3.0.dev0-win64.exe",
+  [string]$Installer = "$PSScriptRoot\..\dist\OneFeed-Setup-0.4.0-win64.exe",
   [string]$Dir = "$env:TEMP\onefeed-verify"
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Installer)) { throw "找不到安装包: $Installer" }
 if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
-$log = Join-Path $env:TEMP 'onefeed-verify.log'
+$tmp = Join-Path $env:USERPROFILE 'onefeed-verify-tmp'
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+$env:TEMP = $tmp
+$env:TMP = $tmp
+$log = Join-Path $tmp 'onefeed-verify.log'
 Write-Host "[1/4] 静默安装到 $Dir"
 $p = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$Dir","/LOG=$log" -PassThru -Wait
 "    exit=$($p.ExitCode)"
