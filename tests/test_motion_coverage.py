@@ -65,9 +65,11 @@ def test_bottom_sheet_keeps_a_mounted_exit():
     assert "sheet-in fixed bottom-0" in surface
     assert "translate-y-6 opacity-0" in surface
     assert "export function AgentSheet({ shown = true, named = true }" in surface
-    assert "usePresence(mode === \"sheet\", 220)" in surface
-    # 退场期间不能顺手把唤起器也塞回来，否则两层叠在一起
-    assert 'mode === "closed" || !sheet.mounted' in surface
+    assert 'usePresence(!onAgentPage && mode === "sheet", 220)' in surface
+    # 退场期间底部插槽可先出现，但只允许一个真实 composer 节点。
+    assert surface.count("<SharedComposer slot={slot}/>") == 1
+    assert surface.count("<AgentComposer ") == 1
+    assert 'sheet.mounted ? <AgentSheet shown={sheet.shown}' in surface
 
 
 def test_bottom_veil_stays_under_the_two_side_columns():

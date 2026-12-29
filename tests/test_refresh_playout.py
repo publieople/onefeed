@@ -136,12 +136,14 @@ def test_scroll_bottom_checks_auto_and_says_so():
     assert "setAutoKey((k) => k + 1)" in app
     assert "Date.now() - autoAt.current < 10 * 60 * 1000" in app, "10 分钟节流没了"
     assert "autoRefresh: (platforms?: string[]) => void;" in app
-    assert 'source: "auto",' in app and "...(platforms?.length ? { platforms } : {})" in app
+    assert 'source: "auto",' in app and "...(selected?.length ? { platforms: selected } : {})" in app
+    assert 'platforms?.filter(p => p !== "rss")' in app
+    assert "if (platforms?.length && !selected?.length) return;" in app
     # 自动检查只查当前筛选的平台；不传才是全平台
     assert "autoRef.current(autoPlatformsRef.current.length ? autoPlatformsRef.current : undefined);" in feed
     assert "data-auto-refresh" in feed
-    assert "正在看看有没有新内容…" in feed and "自动检查完：新增" in feed
-    assert "自动检查完：这轮没有新内容" in feed
+    assert "正在看看有没有新内容" in feed and "自动检查完" in feed and "：新增 " in feed
+    assert "：这轮没有新内容" in feed
     assert "看看新增的" in feed
     # 合并新首屏不能换 next：人已经加载好的分页要留着
     assert "export function useFeed(query: FeedQuery, reloadKey: number, autoKey = 0)" in api
