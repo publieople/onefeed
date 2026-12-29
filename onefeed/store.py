@@ -318,7 +318,12 @@ class Store:
         self._write_lock = threading.Lock()
         self._all_conns: list[sqlite3.Connection] = []
         self._conns_lock = threading.Lock()
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            # Startup failure must release handles so the user can preserve or restore the DB.
+            self.close_all()
+            raise
 
     # ------------------------------------------------------------ 连接
     @property
@@ -427,24 +432,67 @@ class Store:
                             SELECT item_id, 'balanced', payload, fetched_at FROM summaries_v8;
                         DROP TABLE summaries_v8;
                     """)
+            # Earlier historical migrations keep their existing behavior. From the
+            # released v11 schema onward, only additive native-source/Agent DDL
+            # remains. Commit pre-v11 work before starting that atomic upgrade.
+            if version < 11 and conn.in_transaction:
+                conn.commit()
+            self._migrate_native(conn)
+        # v11 already has the correct engagement schema; the additive migration
+        # should leave all old rows byte-for-byte unchanged, including scores.
+        if version < 11:
+            self.recompute_engage()
+
+    @staticmethod
+    def _execute_migration_sql(conn: sqlite3.Connection, script: str) -> None:
+        """Execute trusted local DDL without executescript's implicit COMMIT."""
+        statement = ""
+        for char in script:
+            statement += char
+            if char == ";" and sqlite3.complete_statement(statement):
+                conn.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise sqlite3.OperationalError("数据库迁移脚本不完整")
+
+    def _migrate_native(self, conn: sqlite3.Connection) -> None:
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            # Another process may already have upgraded while we waited for the lock.
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if version < 12:
                 from .rss import SCHEMA as RSS_SCHEMA
-                conn.executescript(RSS_SCHEMA)
+                self._execute_migration_sql(conn, RSS_SCHEMA)
             if version < 13:
                 from .watch import SCHEMA as WATCH_SCHEMA
                 from .harness import SCHEMA as HARNESS_SCHEMA
                 from .plugin_drafts import SCHEMA as DRAFT_SCHEMA
-                conn.executescript(WATCH_SCHEMA)
-                conn.executescript(HARNESS_SCHEMA)
-                conn.executescript(DRAFT_SCHEMA)
+                for script in (WATCH_SCHEMA, HARNESS_SCHEMA, DRAFT_SCHEMA):
+                    self._execute_migration_sql(conn, script)
             if version < 14:
-                for table in ("watch_runs","watch_notifications"):
-                    cols={row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                for table in ("watch_runs", "watch_notifications"):
+                    cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
                     if "ai_summary" not in cols:
-                        conn.execute(f"ALTER TABLE {table} ADD COLUMN ai_summary TEXT NOT NULL DEFAULT '{{}}'")
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                        self._execute_migration_sql(
+                            conn, f"ALTER TABLE {table} ADD COLUMN ai_summary TEXT NOT NULL DEFAULT '{{}}';")
+            if version < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
-        self.recompute_engage()
+        except BaseException as exc:
+            try:
+                if conn.in_transaction:
+                    conn.rollback()
+            except sqlite3.Error as rollback_error:
+                raise sqlite3.OperationalError(
+                    "数据库升级失败且无法确认回滚；请保留原数据库与备份，不要删除或重建数据。"
+                ) from rollback_error
+            if isinstance(exc, Exception):
+                raise sqlite3.OperationalError(
+                    f"数据库 v{version} → v{SCHEMA_VERSION} 升级失败，已撤销本次新增迁移；"
+                    f"请保留数据库和备份，修复后重新启动。原因：{exc}"
+                ) from exc
+            raise
 
     def recompute_engage(self) -> None:
         """按平台内分位重算热度分（0–1000）：跨平台比计数没有意义，比名次才有。

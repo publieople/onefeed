@@ -1,6 +1,7 @@
 """Offline vertical-slice acceptance: tasks, notifications, memory, recovery, safe plugin drafts, real Agent."""
 import json
 import os
+import sqlite3
 import tempfile
 import time
 import threading
@@ -9,10 +10,11 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart, ModelRequest, UserPromptPart
-from onefeed import watch, harness, rss, plugin_drafts, agent_runtime as rt
+from onefeed import watch, harness, rss, plugin_drafts, settings, agent_runtime as rt
 from onefeed.store import Store,SCHEMA_VERSION
 from onefeed.app import create_app
 from models import Item
+from plugin_runtime import paths
 
 def wait_until(fn,timeout=5):
     end=time.time()+timeout
@@ -48,9 +50,66 @@ def scripted_action(name,args):
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name,{"reply":"完成","picks":[]})])
     return model
 
+def test_native_migration_atomic(root):
+    tables = ("watch_tasks","watch_runs","watch_seen","watch_notifications",
+              "agent_memory","agent_harness_settings","agent_context_checkpoints",
+              "agent_run_leases","plugin_drafts")
+    def snapshot(path):
+        with sqlite3.connect(path) as conn:
+            return (conn.execute("PRAGMA user_version").fetchone()[0], list(conn.iterdump()))
+    for version in (11,12,13):
+        home=root/f"atomic-v{version}"
+        home.mkdir()
+        with patch.dict(os.environ,{"ONEFEED_HOME":str(home)}),patch.object(paths,"_cache",None):
+            settings.save({"per_plugin_limit":17,"default_sort":"engagement"})
+            settings_before=(home/"settings.json").read_bytes()
+            path=home/"onefeed.db";s=Store(path)
+            s.upsert_items([item("upgrade-fixture","legacy")])
+            s.mark_item("rss:upgrade-fixture",saved=True)
+            s.favorite_item("rss:upgrade-fixture","pre-upgrade synthetic favorite")
+            if version<13:
+                for table in tables:s.conn.execute("DROP TABLE "+table)
+            else:
+                s.conn.execute("ALTER TABLE watch_runs DROP COLUMN ai_summary")
+                s.conn.execute("ALTER TABLE watch_notifications DROP COLUMN ai_summary")
+            if version<12:
+                s.conn.execute("DROP TABLE rss_sources")
+                s.conn.execute("DROP INDEX idx_items_rss_source")
+            s.conn.execute(f"PRAGMA user_version={version}");s.conn.commit();s.close_all()
+            before=snapshot(path)
+            # Force a genuine SQLite error after earlier DDL has executed. For schema
+            # 13, fail the second ALTER so the first one must roll back too.
+            original=Store._execute_migration_sql
+            def fail_after_previous_ddl(conn,script):
+                if (version<13 and script==watch.SCHEMA) or (version==13 and "ALTER TABLE watch_notifications" in script):
+                    conn.execute("CREATE INDEX injected_failure ON definitely_missing_table(id)")
+                original(conn,script)
+            with patch.object(Store,"_execute_migration_sql",staticmethod(fail_after_previous_ddl)):
+                try:Store(path)
+                except sqlite3.OperationalError as exc:
+                    assert "已撤销本次新增迁移" in str(exc),exc
+                else:raise AssertionError("migration failure was not raised")
+            assert snapshot(path)==before,(version,"partial schema or rows left behind")
+            assert (home/"settings.json").read_bytes()==settings_before
+            # Retry the very same DB after the cause disappears, and restart twice.
+            s=Store(path)
+            assert s.conn.execute("PRAGMA user_version").fetchone()[0]==14
+            assert s.get_item("rss:upgrade-fixture") and s.get_mark("rss:upgrade-fixture")["saved"]
+            assert s.get_favorite("rss:upgrade-fixture")["note"]=="pre-upgrade synthetic favorite"
+            assert all("ai_summary" in {r[1] for r in s.conn.execute(f"PRAGMA table_info({t})")} for t in ("watch_runs","watch_notifications"))
+            assert s.conn.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+            s.close_all()
+            after=snapshot(path)
+            for _ in range(2):
+                s=Store(path);s.close_all()
+                assert snapshot(path)==after
+            assert (home/"settings.json").read_bytes()==settings_before
+    print("Atomic native migration v11/v12/v13: rollback schema+rows+settings, retry and repeat OK")
+
+
 def main():
   with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"ONEFEED_HOME":tmp,"ONEFEED_DEMO":"1"}):
-    root=Path(tmp);s=Store(root/"db.sqlite")
+    root=Path(tmp);test_native_migration_atomic(root);s=Store(root/"db.sqlite")
     a=rss.save_source(s,{"url":"https://example.org/feed.xml","title":"Tech"});sid=a["id"]
     s.upsert_items([item("first",sid)])
     s.mark_item("rss:first",saved=True)
