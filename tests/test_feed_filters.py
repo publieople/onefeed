@@ -17,6 +17,7 @@ SRC = ROOT / "web" / "src"
 FEED = (SRC / "pages" / "FeedPage.tsx").read_text(encoding="utf-8")
 APP = (SRC / "App.tsx").read_text(encoding="utf-8")
 API = (SRC / "api.ts").read_text(encoding="utf-8")
+ROUTE_SCROLL = (SRC / "motion" / "useRouteScroll.ts").read_text(encoding="utf-8")
 CHIPS = (SRC / "components" / "Chips.tsx").read_text(encoding="utf-8")
 RAIL = (SRC / "components" / "ui" / "TabRail.tsx").read_text(encoding="utf-8")
 SOURCE_PICKER = (SRC / "components" / "ui" / "RssSourcePicker.tsx").read_text(encoding="utf-8")
@@ -60,8 +61,10 @@ def test_scroll_owner_is_nav_transition() -> None:
     # 进详情：在快照前滚到顶，详情页不会从列表的滚动位置开始
     assert "window.scrollTo({ top: 0, behavior: \"auto\" })" in FEED
     # App 的切页滚动必须让位给 vt 跳转，否则返回时把落点冲掉
-    assert "location.state as { vt?: boolean } | null)?.vt) return;" in APP
-    assert "window.scrollTo({ top: 0, behavior: \"auto\" })" in APP
+    assert "useRouteScroll(location)" in APP
+    assert "location.state as { vt?: boolean } | null)?.vt) return;" in ROUTE_SCROLL
+    assert "window.scrollTo({ top: 0, behavior:" in ROUTE_SCROLL
+    assert "saved.current.get(address)" in ROUTE_SCROLL and "changedPage" in ROUTE_SCROLL
 
 
 @case
