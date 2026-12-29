@@ -13,7 +13,7 @@
 
 ## 兼容与安全
 
-- 已有 0.4 系列插件、配置、账号和收藏保持兼容，SQLite schema v14 加法迁移。先备份已有本地数据库；迁移仅增加本地表/字段。
+- 已有 0.4 系列插件、配置、账号和收藏保持兼容，SQLite schema v14 加法迁移。正式 v0.4.0 为 v11；v11/12/13→14 的 DDL 与版本戳在单事务内写入，错误自动回滚此次新增迁移并释放数据库句柄。升级前仍建议对本地数据库和配置进行离线备份。
 - 保持 Pydantic AI 2.70.0 锁定版本，实际使用 Capability 和 ProcessHistory；不存在于该版本的独立 Harness / Planning / Memory / StepPersistence 模块不盲升，继续使用应用自身 SQLite 规划、持久化、确认及调度。
 - 原有 OpenAI-compatible 模型网关配置不变；联网搜索需配置 SearXNG JSON 接口，RSSHub 支持私有实例明确授权。自动检索不会发出用户的凭据或私网地址。
 - 主动任务仅本地站内通知。用户可选择仅缓存或定时刷新已有明确授权 RSS；更改源地址/私网权限后需重新确认任务。插件定时任务目前仅在缓存中匹配，平台采集仍使用既有手动/Agent 采集机制；无任意插件执行。
@@ -23,10 +23,11 @@
 ## 验证结果
 
 - uv lock --check --offline 成功，依赖版本未变；TypeScript/Vite 构建成功。
-- uv run --locked python tests/run_all.py --offline：34/34 验收通过。包括 v12/v13→v14、任务去重/取消/授权变化、运行租约、重启恢复、记忆和会话压缩、实际 Agent 确认拒绝/允许、离线 AI 精炼降级、真实宿主清单及 RawItem 验证。可信的固定 fixture 模板经实际 QuickJS worker 验证；HTTP/CLI/browser 权限门禁均拒绝。
+- uv run --locked python tests/run_all.py --offline：34/34 验收通过。包括 v11/v12/v13→v14 迁移、故障注入后 schema/旧数据/设置逐项保持、解除故障后重试及重复启动幂等、任务去重/取消/授权变化、运行租约、重启恢复、记忆和会话压缩、实际 Agent 确认拒绝/允许、离线 AI 精炼降级、真实宿主清单及 RawItem 验证。可信的固定 fixture 模板经实际 QuickJS worker 验证；HTTP/CLI/browser 权限门禁均拒绝。
 - 桌面及 390px 手机视口浏览器端到端：原生 RSS 发现和官方路由、关注任务创建/即时检查/暂停、通知与已读、记忆、草稿及静态验证、重启持久、可选 AI 精炼开关及离线降级；无浏览器错误及页面水平溢出。
 - 在 Windows 已有 OneFeed 模型设置所配置的第一 OpenAI-compatible provider 上，使用完全合成内容通过真实 Pydantic AI 工具调用和一次无工具结构化简报；未复制/输出任何密钥，未使用实际用户条目或修改网关。没有已配置的 SearXNG，搜索使用 mock/离线演示验证。
-- 实际公共 GitHub Blog RSS：定时任务刷新解析 10 条、产生一条站内通知；RSSHub 官方目录成功获取并匹配路由。默认公开 RSSHub 对验证样例返回 HTTP 403，不将该路由标记成功；配置可访问实例后重试。
-- **导航重设计前的旧候选包**（需重新打包，不应直接发布）：原生 Windows x64 / Python 3.12 的 PyInstaller 免安装 ZIP 打包成功（68.2 MiB，插件仓库 bc13b28，内置 7 个平台插件）；以隔离状态目录、DEMO 模式启动实际 OneFeed.exe，健康状态 0.5.0、主界面和工作台 API/路由冒烟通过。ZIP SHA256: f0c4b819f46fc2914be253a400fcaf54508f617892fdca2a8b084779a7678fda。
-- 原生 Windows Inno Setup 编译安装器成功（约 52 MiB），SHA256: 7bd380075c0f2c86965de9bfb2359bd172d2e53cd5390f3faa1ce93a02a8903c。仅编译安装器，未在用户系统实际安装、升级或卸载；最终安装回归须在授权后的隔离 Windows 环境执行。
+- 实际公共 GitHub Blog RSS：定时任务刷新解析 10 条、产生一条站内通知；RSSHub 官方目录成功获取并匹配路由。通过同日官方目录缓存准确从公开 GitHub Issues 页匹配 `/github/issue/DIYgod/RSSHub`（本次目录实时读取未成功）；默认公开 RSSHub 实际验证返回 HTTP 403，未生成有效 Feed 候选。配置可访问实例后重试。
+- **最新原生 Windows x64 候选包**：应用源码提交 `1ef5fca`，含 Paper/Expressive 设计、RSS 固定胶囊筛选及原子迁移修复；Python 3.12.12 PyInstaller 生成 68.2 MiB 免安装 ZIP，内置 7 个平台插件（插件快照 bc13b28）。真实 OneFeed.exe 隔离启动、健康和工作台 API/路由冒烟通过，ZIP CRC 检查并解压通过。SHA256: `028a4fc1b5ae817096184783bbef57d410c193393c60013b879301427ac5169e`。
+- **实际便携跨版本验收（两次成功）**：从正式 v0.4.0 release 下载 ZIP 并核对官方 SHA256，分别解压旧版和新候选包，在全新临时 Windows 状态目录使用旧 EXE 建 v11；三个虚构条目、收藏备注、稍后再看/已读、四项非默认设置和七个插件版本/启用状态在新 EXE v14 逐项保持，通过真实 Windows Chrome 界面及新 API 冒烟。重复启动数据一致；在独立副本故意制造迁移错误，实际新 EXE 明确报告已回滚，schema、旧行及设置保持，原始 v11 备份 SHA256 不变，恢复备份后正式旧 EXE 能正常打开。详见 [升级验收](../specs/019-atomic-native-upgrade/verification.md) 与 `scripts/verify_upgrade_portable.py`。这不是 Inno 原位安装升级。
+- Inno Setup 编译安装器成功（51.3 MiB），SHA256: `7fcee38e075138609ac44d04d11867915eb5c4e83f70dcdef1f511eeaa583ad9`。仅编译安装器；未在用户系统实际安装、升级或卸载。
 - 正式 release、tag、远程推送及 CI 发布尚未执行。
