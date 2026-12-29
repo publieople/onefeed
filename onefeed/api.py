@@ -26,6 +26,8 @@ from .following import FOLLOWING_FEED, AccountsRunner, FollowingRunner
 from .service import RefreshRunner, demo_mode, sync_installed
 from .store import SORTS, Store
 
+from . import rss
+
 router = APIRouter(prefix="/api")
 
 # 评论不像信息流那样每分钟在变，缓存十分钟，省掉反复起子进程的开销。
@@ -661,6 +663,15 @@ def _platform_health(runner: RefreshRunner, store: Store) -> dict[str, Any]:
 
     out = [r for m in manifests if (r := row_of(m.id, labels.get(m.id, m.id), True))]
     seen = {m.id for m in manifests}
+    native = rss.list_sources(store, public=True)
+    if native or "rss" in rows:
+        rss_row = row_of("rss", "RSS 订阅", bool(native))
+        if rss_row is None and native:
+            rss_row = {"platform":"rss","label":"RSS 订阅","count":0,"state":"ok","available":True,
+                       "failed":False,"stale":False,"running":False,"last_fetched_at":0}
+        if rss_row is not None:
+            out.append(rss_row)
+        seen.add("rss")
     # 库里有内容、插件却不在发现结果里：正是「B 站插件目录读不动」那种情况。
     # 不能因为插件缺失就让它从列表里消失，否则用户只会觉得「B 站没更新」。
     for pid in sorted(rows):
@@ -1089,6 +1100,66 @@ def favorite_delete(request: Request, item_id: str) -> dict:
     return {"ok": True, "removed": removed}
 
 
+# Native RSS subscriptions: configuration is local-only; imports never fetch.
+def _rss_call(fn, *args):
+    try:
+        return fn(*args)
+    except rss.RSSError as exc:
+        raise HTTPException(status_code=400, detail={"code": "rss_error", "message": str(exc)}) from None
+
+
+@router.get("/rss/sources")
+def rss_sources(request: Request, metadata_only: bool = False) -> dict:
+    return {"sources": rss.list_sources(_store(request), public=metadata_only)}
+
+
+@router.post("/rss/sources")
+def rss_create(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    return {"source": _rss_call(rss.save_source, _store(request), body)}
+
+
+@router.put("/rss/sources/{source_id}")
+def rss_update(request: Request, source_id: str, body: dict[str, Any] = Body(...)) -> dict:
+    return {"source": _rss_call(rss.save_source, _store(request), body, source_id)}
+
+
+@router.delete("/rss/sources/{source_id}")
+def rss_delete(request: Request, source_id: str) -> dict:
+    _rss_call(rss.delete_source, _store(request), source_id)
+    return {"ok": True}
+
+
+@router.post("/rss/sources/{source_id}/refresh")
+def rss_refresh(request: Request, source_id: str) -> dict:
+    return _rss_call(rss.refresh, _store(request), source_id)
+
+
+@router.post("/rss/opml/preview")
+def rss_opml_preview(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    rows = _rss_call(rss.opml_preview, str(body.get("opml") or ""))
+    urls = {r["url"] for r in rss.list_sources(_store(request))}
+    return {"sources": [{**r, "existing": r["url"] in urls} for r in rows]}
+
+
+@router.post("/rss/opml/import")
+def rss_opml_import(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    rows = _rss_call(rss.opml_preview, str(body.get("opml") or ""))
+    store = _store(request)
+    urls = {r["url"] for r in rss.list_sources(store)}
+    candidates = [r for r in rows if r["url"] not in urls]
+    if len(urls) + len(candidates) > rss.MAX_SOURCES:
+        raise HTTPException(status_code=400, detail={"code": "rss_limit", "message": "订阅数量超过上限"})
+    for r in candidates:
+        _rss_call(rss.save_source, store, r)
+    return {"imported": len(candidates), "skipped": len(rows)-len(candidates)}
+
+
+@router.get("/rss/opml/export")
+def rss_opml_export(request: Request):
+    return Response(rss.opml_export(_store(request)), media_type="text/x-opml",
+                    headers={"Content-Disposition": "attachment; filename=onefeed.opml"})
+
+
 @router.get("/feed")
 def feed(
     request: Request,
@@ -1101,6 +1172,7 @@ def feed(
     keyword: str | None = Query(None),
     since: int | None = Query(None, description="unix 秒，只要这之后发布的"),
     saved: bool = Query(False, description="只看收藏过的条目"),
+    source_id: str | None = Query(None),
 ) -> dict:
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail={
@@ -1116,7 +1188,7 @@ def feed(
     store = _store(request)
     rows, next_cursor = store.page(platforms=platforms, kind=kind, sort=sort,
                                    cursor=cursor, limit=limit, keyword=keyword, since=since,
-                                   saved=saved)
+                                   saved=saved, source_id=source_id)
     clusters = store.cluster_sizes([r.get("cluster_id") or "" for r in rows])
     pct = _percentiles(store, rows)
     for row in rows:
@@ -1384,6 +1456,9 @@ def item_detail(request: Request, item_id: str, refresh: bool = Query(False)) ->
             "code": "item_not_found", "message": f"没有这条内容：{item_id}",
             "hint": "从 /api/feed 的返回里取 id"})
     plugin_id = row["platform"]
+    if plugin_id == "rss":
+        return {"supported": True, "detail": {"body": {"kind": "text", "value": row.get("text", "")}},
+                "from_cache": True, "fetched_at": row.get("fetched_at", 0)}
     host = _runner(request).host
     if not host.supports(plugin_id, "detail"):
         return {"supported": False, "detail": None,

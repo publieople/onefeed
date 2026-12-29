@@ -381,12 +381,12 @@ function Card({ item, onOpen, vtNames, reveal }: Props) {
             "relative z-10 flex min-w-0 items-center gap-1.5 pointer-events-auto " +
             (item.author_id ? "cursor-pointer rounded transition hover:text-ink" : "")
           }
-          title={item.author_id ? "看作者主页" : undefined}
+          title={item.author_id ? (item.platform === "rss" ? "查看订阅" : "看作者主页") : undefined}
           onClick={(event) => {
             if (!item.author_id) return;
             event.preventDefault();
             event.stopPropagation();
-            navigate("/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id), {
+            navigate(item.platform === "rss" ? "/?p=rss&source="+encodeURIComponent(item.author_id) : "/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id), {
               // 记住是从哪一屏点进来的；作者页的「返回」要回这里，而不是回 /following
               state: { from: location.pathname + location.search },
             });

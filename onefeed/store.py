@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
@@ -427,6 +427,9 @@ class Store:
                             SELECT item_id, 'balanced', payload, fetched_at FROM summaries_v8;
                         DROP TABLE summaries_v8;
                     """)
+            if version < 12:
+                from .rss import SCHEMA as RSS_SCHEMA
+                conn.executescript(RSS_SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
         self.recompute_engage()
@@ -536,7 +539,7 @@ class Store:
              sort: str = "freshness", cursor: str | None = None,
              limit: int = 30, keyword: str | None = None,
              since: int | None = None, saved: bool = False,
-             mix: bool = True) -> tuple[list[dict[str, Any]], str | None]:
+             mix: bool = True, source_id: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """游标分页：返回 (rows, next_cursor)。next_cursor 为 None 表示到底了。
 
         mix=True 时按平台轮流取（每个平台各排各的队，整体按「第 1 名、第 2 名…」
@@ -546,6 +549,9 @@ class Store:
         order = SORTS.get(sort, SORTS["freshness"])
         where: list[str] = []
         params: list[Any] = []
+        if source_id:
+            where.append("i.platform = 'rss' AND i.author_id = ?")
+            params.append(source_id)
         if platforms:
             where.append(f"i.platform IN ({', '.join('?' for _ in platforms)})")
             params.extend(platforms)
@@ -972,7 +978,7 @@ class Store:
                      sort: str = "freshness", limit: int = 12,
                      since: int | None = None, duration_min: int | None = None,
                      duration_max: int | None = None, like_min: int | None = None,
-                     exclude: Sequence[str] | None = None) -> list[dict[str, Any]]:
+                     exclude: Sequence[str] | None = None, source_id: str | None = None) -> list[dict[str, Any]]:
         """带权检索：先按硬条件取候选池，再按词打分。
 
         与 page(keyword=...) 的区别：多个词是「或」不是整串 LIKE，标题命中
@@ -982,6 +988,9 @@ class Store:
         pool = max(60, limit * 5)  # 池子太小会让打分失灵：好条目根本没进候选
         where: list[str] = []
         params: list[Any] = []
+        if source_id:
+            where.append("i.platform = 'rss' AND i.author_id = ?")
+            params.append(source_id)
         if platforms:
             where.append(f"i.platform IN ({', '.join('?' for _ in platforms)})")
             params.extend(platforms)
@@ -1459,7 +1468,7 @@ class Store:
         cutoff = int(time.time()) - keep_days * 86400
         with self._write_lock:
             cur = self.conn.execute(
-                "DELETE FROM items WHERE fetched_at < ? AND published_at < ?", (cutoff, cutoff))
+                "DELETE FROM items WHERE fetched_at < ? AND published_at < ? AND (platform != 'rss' OR (id NOT IN (SELECT item_id FROM item_marks WHERE saved=1) AND id NOT IN (SELECT item_id FROM item_favorites)))", (cutoff, cutoff))
             # item_feeds 跟着 items 走：内容被清掉后，关注流里也不能留孤儿行，
             # 否则「N 条」会越算越大，点进去却全是空。
             self.conn.execute(

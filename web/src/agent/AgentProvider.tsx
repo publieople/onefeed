@@ -195,9 +195,11 @@ type StreamCtl = {
 };
 
 /** 从筛选条件拼回首页的查询串：Agent 在详情页也能把信息流切过去 */
-function filterQuery(detail: { platforms?: string[]; keyword?: string; range?: string; sort?: string }): string {
+function filterQuery(detail: { platforms?: string[]; sourceId?: string; sinceAt?: number; keyword?: string; range?: string; sort?: string }): string {
   const sp = new URLSearchParams();
   if (detail.platforms?.length) sp.set("p", detail.platforms.join(","));
+  if (detail.sourceId) sp.set("source", detail.sourceId);
+  if (detail.sinceAt) sp.set("since", String(detail.sinceAt));
   if (detail.keyword) sp.set("q", detail.keyword);
   if (detail.range === "today") sp.set("range", "today");
   if (detail.sort) sp.set("sort", detail.sort);
@@ -375,6 +377,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       if (event.name === "ui_filter") {
         const detail = {
           platforms: Array.isArray(payload.platforms) ? payload.platforms.map(String) : [],
+          sourceId: typeof payload.source_id === "string" ? payload.source_id : "",
+          sinceAt: payload.since === "week" ? Math.floor(Date.now()/1000)-7*86400 : payload.since === "month" ? Math.floor(Date.now()/1000)-30*86400 : 0,
           keyword: typeof payload.keyword === "string" ? payload.keyword : "",
           range: payload.since === "today" ? "today" : "all",
           sort: typeof payload.sort === "string" ? payload.sort : undefined,
@@ -384,6 +388,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           const qs = filterQuery(detail);
           navigate(qs ? "/?" + qs : "/", { state: { vt: true } });
         }
+      } else if (event.name === "ui_navigate" && payload.page === "sources") {
+        navigate("/sources");
       } else if (event.name === "ui_open_item" && payload.id) {
         const id = String(payload.id);
         // Agent 自己走到一条内容上：跟点卡片走同一套转场（信息流里有卡就用卡，
@@ -826,6 +832,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       const since = Number(data.plan.since || 0);
       const detail = {
         platforms: data.plan.platforms,
+        sourceId: data.plan.source_id || "",
+        sinceAt: since,
         keyword: data.plan.keyword,
         range: (since && Date.now() / 1000 - since <= 36 * 3600 ? "today" : "all") as "today" | "all",
         sort: data.plan.sort,

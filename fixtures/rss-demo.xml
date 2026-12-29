@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<rss version="2.0"><channel><title>OneFeed RSS 示例</title><item><guid>demo-1</guid><title>RSS 与 Agent 联动演示</title><description>这是本地离线样例，Agent 可以在所有信息来源中检索、整理这条订阅。</description><link>https://example.org/onefeed/rss-demo</link></item><item><guid>demo-2</guid><title>订阅统一阅读体验</title><description>订阅内容与现有平台条目共享收藏、摘要和详情。</description><link>https://example.org/onefeed/reading</link></item></channel></rss>

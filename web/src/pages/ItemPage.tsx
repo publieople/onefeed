@@ -1257,10 +1257,10 @@ export default function ItemPage({ ctx }: { ctx?: OutletCtx }) {
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
         {item.author && item.author_id ? (
           <Link
-            to={"/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id)}
+            to={item.platform === "rss" ? "/?p=rss&source="+encodeURIComponent(item.author_id) : "/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id)}
             state={{ from: location.pathname + location.search }}
             className="rounded transition hover:text-ink"
-            title="看作者主页"
+            title={item.platform === "rss" ? "查看订阅" : "看作者主页"}
           >
             {item.author}
           </Link>

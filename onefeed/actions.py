@@ -24,8 +24,9 @@ from . import summary as summary_mod
 
 L0, L1, L2, L3 = "L0", "L1", "L2", "L3"
 
-PLATFORM_IDS = ("bilibili", "xiaohongshu", "douyin", "juejin", "v2ex", "zhihu", "zhihu-hot")
+PLATFORM_IDS = ("bilibili", "xiaohongshu", "douyin", "juejin", "v2ex", "zhihu", "zhihu-hot", "rss")
 PLATFORM_ALIAS = {
+    "rss": "rss", "rsshub": "rss", "订阅源": "rss",
     "bilibili": "bilibili", "b站": "bilibili", "哔哩哔哩": "bilibili", "bili": "bilibili",
     "xiaohongshu": "xiaohongshu", "小红书": "xiaohongshu", "xhs": "xiaohongshu", "rednote": "xiaohongshu",
     "douyin": "douyin", "抖音": "douyin", "dy": "douyin",
@@ -244,6 +245,7 @@ def call(ctx: Ctx, name: str, args: dict[str, Any] | None = None) -> dict[str, A
         {"terms": _p("list", "关键词数组，1-6 个；空数组=按排序取候选"),
          "platforms": _p("list", "平台 id 或中文名，如 bilibili / B站"),
          "kinds": _p("list", "类型：video/article/images/short/list"),
+         "source_id": _p("str", "RSS 订阅 ID，由 list_sources 返回"),
          "since": _p("str", "today/week，或秒级时间戳；不填=不限"),
          "sort": _p("str", "freshness（最新）或 engagement（最热）"),
          "limit": _p("int", "条数，默认 10，上限 30", min=1, max=30),
@@ -252,18 +254,18 @@ def call(ctx: Ctx, name: str, args: dict[str, Any] | None = None) -> dict[str, A
          "like_min": _p("int", "最低点赞数", min=0)})
 def act_search_items(ctx: Ctx, terms=None, platforms=None, kinds=None, since=None,
                      sort="freshness", limit=10, duration_min_sec=None,
-                     duration_max_sec=None, like_min=None) -> dict[str, Any]:
+                     duration_max_sec=None, like_min=None, source_id=None) -> dict[str, Any]:
     terms = [str(t).strip() for t in (terms or []) if str(t or "").strip()][:6]
     since_value = since_ts(since) or None
     rows = ctx.store.search_items(
         terms=terms or None, platforms=norm_platforms(platforms) or None,
         sort=norm_sort(sort), limit=int(limit or 10), since=since_value,
-        duration_min=duration_min_sec, duration_max=duration_max_sec, like_min=like_min)
+        duration_min=duration_min_sec, duration_max=duration_max_sec, like_min=like_min, source_id=source_id)
     wanted = norm_kinds(kinds)
     if wanted:
         rows = [r for r in rows if r.get("kind") in wanted]
     return {"items": [_brief(r) for r in rows], "count": len(rows),
-            "query": {"terms": terms, "platforms": norm_platforms(platforms),
+            "query": {"terms": terms, "platforms": ["rss"] if source_id else norm_platforms(platforms), "source_id": source_id or "",
                       "kinds": wanted, "sort": norm_sort(sort),
                       # 实际生效的起始时间（秒），plan 原样透传给前端，别让「今天」滑成「全部」
                       "since": int(since_value or 0)}}
@@ -310,6 +312,22 @@ def act_feed_stats(ctx: Ctx, platform: str = "") -> dict[str, Any]:
     return out
 
 
+@action("list_sources", L0, "列出 RSS 订阅和现有插件数据源；不会泄露订阅 URL。", {})
+def act_list_sources(ctx: Ctx) -> dict[str, Any]:
+    from . import rss
+    return {"sources": [{"kind":"rss", **r} for r in rss.list_sources(ctx.store, public=True)],
+            "plugins": sorted({r["platform"] for r in ctx.store.platforms() if r["platform"] != "rss"} | {r["id"] for r in ctx.store.list_plugins() if r.get("enabled")})}
+
+
+@action("refresh_source", L3, "刷新一个已配置的 RSS 订阅", {"source_id": _p("str","订阅 ID")})
+def act_refresh_source(ctx: Ctx, source_id: str = "") -> dict[str, Any]:
+    from . import rss
+    try:
+        return rss.refresh(ctx.store, source_id)
+    except rss.RSSError as exc:
+        raise ActionError(str(exc)) from None
+
+
 # ---------------------------------------------------------------- L1 纯 UI
 def _ui(ctx: Ctx, kind: str, name: str, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.send("action", name, {"kind": kind, "payload": payload})
@@ -321,20 +339,21 @@ def _ui(ctx: Ctx, kind: str, name: str, payload: dict[str, Any]) -> dict[str, An
          "sort": _p("str", "freshness 或 engagement"),
          "since": _p("str", "today/week"),
          "keyword": _p("str", "关键词，空=清掉"),
-         "kinds": _p("list", "类型过滤")})
+         "kinds": _p("list", "类型过滤"),
+         "source_id": _p("str", "RSS 订阅 ID")})
 def act_ui_filter(ctx: Ctx, platforms=None, sort=None, since=None, keyword=None,
-                  kinds=None) -> dict[str, Any]:
-    payload = {"platforms": norm_platforms(platforms), "sort": norm_sort(sort or "freshness"),
+                  kinds=None, source_id=None) -> dict[str, Any]:
+    payload = {"platforms": ["rss"] if source_id else norm_platforms(platforms), "sort": norm_sort(sort or "freshness"),
                "since": str(since or ""), "keyword": str(keyword or ""),
-               "kinds": norm_kinds(kinds)}
+               "kinds": norm_kinds(kinds), "source_id": source_id or ""}
     return _ui(ctx, "ui_filter", "ui_filter", payload)
 
 
 @action("ui_navigate", L1, "跳到某个页面。",
-        {"page": _p("str", "feed / item / settings / market / saved"),
+        {"page": _p("str", "feed / item / settings / market / saved / sources"),
          "id": _p("str", "page=item 时的条目 id")})
 def act_ui_navigate(ctx: Ctx, page: str = "feed", id: str = "") -> dict[str, Any]:
-    allowed = {"feed", "item", "settings", "market", "saved"}
+    allowed = {"feed", "item", "settings", "market", "saved", "sources"}
     target = str(page or "feed").strip().lower()
     if target not in allowed:
         raise ActionError(f"ui_navigate: 只能去 {sorted(allowed)}")
@@ -790,6 +809,7 @@ def _brief(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.get("id"),
         "platform": row.get("platform"),
+        "source_id": row.get("author_id") if row.get("platform") == "rss" else None,
         "kind": row.get("kind"),
         "title": str(row.get("title") or "")[:90],
         "author": str(row.get("author") or "")[:20],

@@ -137,3 +137,8 @@ uv run python scripts/build_windows.py
 - 比赛材料与截图：`docs/submission/`
 
 MIT License © 2026 OneFeed contributors
+### 原生 RSS 订阅（开发版）
+顶栏「订阅」可配置 RSS、Atom 或 JSON Feed 地址；RSSHub 支持 `rsshub://路由`（实例可自定义）。
+支持 Folo 等阅读器的 OPML 预览、导入及导出，保留分组和去重；导入或添加后需手动刷新。
+订阅条目与平台插件共享信息流、详细阅读、收藏、搜索和已有 AI 摘要功能。Agent 可列出订阅、按源/时间检索、定位、整理内容；指定源刷新和收藏/标记需要逐目标确认。
+私人订阅 URL 可能含访问凭据，请勿分享导出的 OPML。默认禁止访问非公网地址；自建服务需要在订阅页授权确切 URL。

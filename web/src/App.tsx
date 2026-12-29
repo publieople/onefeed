@@ -13,6 +13,7 @@ import { loadItemPageComponent } from "./pages/itemPageLoader";
 // 冷点进来先 await 模块就位再起转场（见 pages/itemPageLoader.ts）。主包因此少了整个详情页。
 const ItemPage = lazy(loadItemPageComponent);
 
+const SourcesPage = lazy(() => import("./pages/SourcesPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AgentPage = lazy(() => import("./pages/AgentPage"));
@@ -372,6 +373,8 @@ export default function App() {
    */
   const autoRefresh = useCallback(async (platforms?: string[]) => {
     if (DEMO) return;
+    const selected = platforms?.filter(p => p !== "rss");
+    if (platforms?.length && !selected?.length) return;
     if (autoSending.current || autoRunning || progress?.running) return;
     if (autoAt.current && Date.now() - autoAt.current < 10 * 60 * 1000) return;
     // 重试时先把上一轮的红字清掉：按钮已经按下去，不能让旧错误留在原地。
@@ -382,7 +385,7 @@ export default function App() {
       const res = await postJSON<{ ok: boolean; state?: RunState }>("/api/refresh", {
         source: "auto",
         with_following: true,
-        ...(platforms?.length ? { platforms } : {}),
+        ...(selected?.length ? { platforms: selected } : {}),
       });
       const state = res?.state;
       if (state?.running) {
@@ -474,6 +477,7 @@ export default function App() {
           >
             <Routes location={location}>
               <Route path="/" element={<FeedPage ctx={ctx} />} />
+              <Route path="/sources" element={<SourcesPage ctx={ctx} />} />
               <Route path="/following" element={<FollowingPage ctx={ctx} />} />
               <Route path="/collect" element={<FollowingPage ctx={ctx} mode="collect" />} />
               <Route path="/author/:platform/:accountId" element={<AuthorPage />} />

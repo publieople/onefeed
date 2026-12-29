@@ -97,6 +97,9 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           >
             关注
           </NavLink>
+          <NavLink to="/sources" className={({ isActive }) =>
+            "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
+              (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")}>订阅</NavLink>
           <NavLink
             to="/collect"
             className={({ isActive }) =>

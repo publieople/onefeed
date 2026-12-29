@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { ArrowUp, Bookmark, Loader2, RefreshCw, Star } from "lucide-react";
 import type { OutletCtx } from "../App";
-import { prefetchDetail, useFeed, type FeedItem } from "../api";
+import { getJSON, prefetchDetail, useFeed, type FeedItem } from "../api";
 import { DEMO } from "../demo";
 import Card from "../components/Card";
 import Chips from "../components/Chips";
@@ -23,12 +23,18 @@ export default function FeedPage({ ctx }: Props) {
   // 筛选条件是 URL 的一部分：刷新、分享链接、从详情页返回都还认得这套条件
   const [params, setParams] = useSearchParams();
   const selected = useMemo(() => (params.get("p") ?? "").split(",").filter(Boolean), [params]);
+  const sourceId = params.get("source") ?? "";
+  const [rssSources, setRssSources] = useState<{id:string;title:string;group_name:string}[]>([]);
+  useEffect(() => { if (!DEMO) void getJSON<{sources:{id:string;title:string;group_name:string}[]}>("/api/rss/sources?metadata_only=true").then(r=>setRssSources(r.sources)).catch(()=>{}); }, [ctx.reloadKey]);
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const range: "all" | "today" = params.get("range") === "today" ? "today" : "all";
+  const explicitSince= Number(params.get("since") || 0);
   const savedOnly = params.get("saved") === "1";
   const patch = (next: {
     platforms?: string[];
+    sourceId?: string;
+    sinceAt?: number;
     keyword?: string;
     sort?: string;
     range?: "all" | "today";
@@ -36,8 +42,12 @@ export default function FeedPage({ ctx }: Props) {
   }) => {
     const sp = new URLSearchParams(params);
     if (next.platforms) {
+      if (next.sourceId === undefined) sp.delete("source");
       if (next.platforms.length) sp.set("p", next.platforms.join(","));
       else sp.delete("p");
+    }
+    if (next.sourceId !== undefined) {
+      if (next.sourceId) sp.set("source", next.sourceId); else sp.delete("source");
     }
     if (next.keyword !== undefined) {
       if (next.keyword.trim()) sp.set("q", next.keyword);
@@ -48,8 +58,12 @@ export default function FeedPage({ ctx }: Props) {
       else sp.delete("sort");
     }
     if (next.range !== undefined) {
+      sp.delete("since");
       if (next.range === "today") sp.set("range", "today");
       else sp.delete("range");
+    }
+    if (next.sinceAt !== undefined) {
+      if (next.sinceAt > 0) sp.set("since", String(next.sinceAt)); else sp.delete("since");
     }
     if (next.saved !== undefined) {
       if (next.saved) sp.set("saved", "1");
@@ -136,14 +150,15 @@ export default function FeedPage({ ctx }: Props) {
 
   const activeSort = sort || ctx.settings?.settings.default_sort || "freshness";
   const since = useMemo(() => {
+    if (explicitSince > 0) return explicitSince;
     if (range !== "today") return null;
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return Math.floor(d.getTime() / 1000);
-  }, [range]);
+  }, [range, explicitSince]);
   const query = useMemo(
-    () => ({ platforms: selected, kind: "", sort: activeSort, q, since, saved: savedOnly }),
-    [selected, activeSort, q, since, savedOnly],
+    () => ({ platforms: selected, kind: "", sort: activeSort, q, since, saved: savedOnly, sourceId }),
+    [selected, activeSort, q, since, savedOnly, sourceId],
   );
   const feed = useFeed(query, ctx.reloadKey, ctx.autoKey);
   // 列数按网格实测宽度算（侧栏开合、窗口缩放都走这条），不再用 md:/xl: 视口断点
@@ -560,12 +575,14 @@ export default function FeedPage({ ctx }: Props) {
   useEffect(() => {
     const onFilter = (event: Event) => {
       const detail = (event as CustomEvent).detail as {
-        platforms?: string[]; keyword?: string; range?: "today" | "all"; sort?: string;
+        platforms?: string[]; sourceId?: string; sinceAt?: number; keyword?: string; range?: "today" | "all"; sort?: string;
       } | undefined;
       if (!detail) return;
       // 胶囊支持多选后，AI 给出的平台可以原样落进来（同一件事在几个平台上都有时更好对照）
       patch({
         platforms: Array.isArray(detail.platforms) ? detail.platforms : [],
+        sourceId: detail.sourceId || "",
+        sinceAt: detail.sinceAt || 0,
         keyword: typeof detail.keyword === "string" ? detail.keyword : "",
         range: detail.range === "today" ? "today" : "all",
         ...(detail.sort ? { sort: detail.sort } : {}),
@@ -573,7 +590,7 @@ export default function FeedPage({ ctx }: Props) {
     };
     window.addEventListener("onefeed:filter", onFilter);
     return () => window.removeEventListener("onefeed:filter", onFilter);
-  }, []);
+  }, [params]);
 
   useEffect(() => {
     document.title = ctx.summary?.total ? "OneFeed · " + ctx.summary.total + " 条" : "OneFeed";
@@ -667,6 +684,14 @@ export default function FeedPage({ ctx }: Props) {
         </span>
       </section>
 
+      {(sourceId || selected.includes("rss")) && <div className="mt-3 flex items-center gap-2 text-xs text-muted">
+        <label htmlFor="rss-source">订阅来源</label>
+        <select id="rss-source" className="rounded-lg border border-line bg-paper px-3 py-2 text-ink" value={sourceId} onChange={e=>patch({sourceId:e.target.value,platforms:["rss"]})}>
+          <option value="">全部 RSS</option>
+          {rssSources.map(s=><option key={s.id} value={s.id}>{s.group_name ? s.group_name+" / " : ""}{s.title}</option>)}
+          {sourceId && !rssSources.some(s=>s.id===sourceId) && <option value={sourceId}>指定订阅（历史记录）</option>}
+        </select>
+      </div>}
       <section className="mt-4">
         <Chips
           selected={selected}
