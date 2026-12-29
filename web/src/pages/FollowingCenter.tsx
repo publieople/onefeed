@@ -5,6 +5,7 @@ import type { OutletCtx } from "../App";
 import { getJSON } from "../api";
 import FollowingPage from "./FollowingPage";
 import SectionTabs from "../components/SectionTabs";
+import ViewMotion from "../components/ui/ViewMotion";
 const Workbench=lazy(()=>import("./WorkbenchPage"));
 
 export default function FollowingCenter({ctx}:{ctx:OutletCtx}) {
@@ -16,6 +17,6 @@ export default function FollowingCenter({ctx}:{ctx:OutletCtx}) {
  return <div className="mx-auto max-w-5xl min-w-0 pb-28 pt-6">
   <header className="mb-4"><h1 className="of-page-heading">关注列表</h1><p className="of-page-caption">平台关注动态、持续关注的主题，以及新动态简报。</p></header>
   <SectionTabs tabs={tabs} value={tab} label="关注列表分类" onChange={t=>setParams(t==="feed"?{}:{tab:t})}/>
-  <div className="mt-5 min-w-0">{tab==="feed"||tab==="accounts"?<FollowingPage ctx={ctx} embedded/>:<Suspense fallback={<p className="text-sm text-muted">正在读取…</p>}><Workbench ctx={ctx} view={tab} embedded/></Suspense>}</div>
+  <ViewMotion value={tab} className="mt-5 min-w-0">{tab==="feed"||tab==="accounts"?<FollowingPage ctx={ctx} embedded/>:<Suspense fallback={<p className="text-sm text-muted">正在读取…</p>}><Workbench ctx={ctx} view={tab} embedded/></Suspense>}</ViewMotion>
  </div>;
 }

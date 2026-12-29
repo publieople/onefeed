@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "web" / "src" / "theme.css").read_text(encoding="utf-8")
 THEME_TS = (ROOT / "web" / "src" / "theme.ts").read_text(encoding="utf-8")
 TOPBAR = (ROOT / "web" / "src" / "components" / "TopBar.tsx").read_text(encoding="utf-8")
+SETTINGS = (ROOT / "web" / "src" / "pages" / "SettingsPage.tsx").read_text(encoding="utf-8")
+MAIN = (ROOT / "web" / "src" / "main.tsx").read_text(encoding="utf-8")
 
 CASES: list[tuple[str, callable]] = []
 
@@ -65,6 +67,34 @@ def test_run_theme_transition_helper() -> None:
 def test_topbar_uses_helper() -> None:
     assert "runThemeTransition" in TOPBAR
     assert "flushSync" in TOPBAR, "换色与图标不在同一帧，图标会慢半拍"
+
+
+@case
+def test_global_theme_toggle_and_system_preference() -> None:
+    # 顶栏按钮始终可用，不能只留下 T 事件而吞掉原来的入口。
+    assert "onClick={flipTheme}" in TOPBAR
+    assert 'aria-label={theme === "dark" ? "切换到亮色" : "切换到暗色"}' in TOPBAR
+    assert "<Sun size={17}" in TOPBAR and "<Moon size={17}" in TOPBAR
+    assert "useSyncExternalStore(subscribeTheme, currentTheme)" in TOPBAR
+    assert "useSyncExternalStore(subscribeTheme, currentThemePreference)" in SETTINGS
+    assert 'id:"system",name:"跟随系统"' in SETTINGS
+    assert 'localStorage.setItem(KEY, next)' in THEME_TS
+    assert 'if (preference === "system") renderTheme(resolveTheme(preference))' in THEME_TS
+    assert 'media.addEventListener("change", onSystem)' in THEME_TS
+    assert 'window.addEventListener("storage"' in THEME_TS
+    assert "initTheme();" in MAIN
+
+
+@case
+def test_selected_pill_animates_geometry_not_buttons() -> None:
+    rail = (ROOT / "web" / "src" / "components" / "ui" / "PillRail.tsx").read_text(encoding="utf-8")
+    secondary = (ROOT / "web" / "src" / "components" / "SectionTabs.tsx").read_text(encoding="utf-8")
+    assert "data-pill-indicator" in rail and "useLayoutEffect" in rail
+    assert "ResizeObserver" in rail and "item.offsetWidth" in rail and "item.offsetLeft" in rail
+    assert "<PillRail" in TOPBAR and "<PillRail" in secondary and "<PillRail" in SETTINGS
+    assert "width var(--of-motion-base)" in CSS and "transform var(--of-motion-base)" in CSS
+    assert ".of-pill-indicator { transition: none !important; }" in CSS
+    assert 'MotionConfig reducedMotion="user"' in MAIN
 
 
 def main() -> int:

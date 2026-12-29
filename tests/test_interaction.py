@@ -329,9 +329,9 @@ def test_launcher_fades_into_the_page() -> None:
 def test_card_menu_keeps_keyboard_users_in_place() -> None:
     menu = read("components", "CardMenu.tsx")
     # 首次渲染 pos 还是 null，菜单节点不存在：在 layout effect 里同步 focus 会永远拿到 null
-    assert "useEffect(() => {\n    if (!pos) return;" in menu
+    assert "useEffect(() => {\n    if (!pos || !present) return;" in menu
     assert "hadFocus.current = true" in menu
-    assert "anchor.focus({ preventScroll: true })" in menu, "菜单一卸载焦点就掉到 body，键盘用户得从头 Tab 回来"
+    assert "anchor.focus({preventScroll:true})" in menu, "菜单一卸载焦点就掉到 body，键盘用户得从头 Tab 回来"
 
 
 @case

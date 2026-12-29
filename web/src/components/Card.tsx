@@ -1,6 +1,6 @@
 import { memo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { prefetchItem } from "../api";
 import { loadItemPage } from "../pages/itemPageLoader";
 import {
@@ -466,9 +466,9 @@ function Card({ item, onOpen, vtNames, reveal }: Props) {
       {reveal === "new" ? (
         <span aria-hidden="true" className="card-fresh">新</span>
       ) : null}
-      {menuOpen && moreRef.current ? (
-        <CardMenu anchor={moreRef.current} items={menuItems} onClose={() => setMenuOpen(false)} />
-      ) : null}
+      <AnimatePresence initial={false}>{menuOpen && moreRef.current ? (
+        <CardMenu key="card-menu" anchor={moreRef.current} items={menuItems} onClose={() => setMenuOpen(false)} />
+      ) : null}</AnimatePresence>
     </motion.article>
   );
 }

@@ -27,7 +27,8 @@
 - 桌面及 390px 手机视口浏览器端到端：原生 RSS 发现和官方路由、关注任务创建/即时检查/暂停、通知与已读、记忆、草稿及静态验证、重启持久、可选 AI 精炼开关及离线降级；无浏览器错误及页面水平溢出。
 - 在 Windows 已有 OneFeed 模型设置所配置的第一 OpenAI-compatible provider 上，使用完全合成内容通过真实 Pydantic AI 工具调用和一次无工具结构化简报；未复制/输出任何密钥，未使用实际用户条目或修改网关。没有已配置的 SearXNG，搜索使用 mock/离线演示验证。
 - 实际公共 GitHub Blog RSS：定时任务刷新解析 10 条、产生一条站内通知；RSSHub 官方目录成功获取并匹配路由。通过同日官方目录缓存准确从公开 GitHub Issues 页匹配 `/github/issue/DIYgod/RSSHub`（本次目录实时读取未成功）；默认公开 RSSHub 实际验证返回 HTTP 403，未生成有效 Feed 候选。配置可访问实例后重试。
-- **最新原生 Windows x64 候选包**：应用源码提交 `1ef5fca`，含 Paper/Expressive 设计、RSS 固定胶囊筛选及原子迁移修复；Python 3.12.12 PyInstaller 生成 68.2 MiB 免安装 ZIP，内置 7 个平台插件（插件快照 bc13b28）。真实 OneFeed.exe 隔离启动、健康和工作台 API/路由冒烟通过，ZIP CRC 检查并解压通过。SHA256: `028a4fc1b5ae817096184783bbef57d410c193393c60013b879301427ac5169e`。
+- **上一次已验收的原生 Windows x64 候选包**：应用源码提交 `1ef5fca`，含 Paper/Expressive 设计、RSS 固定胶囊筛选及原子迁移修复；Python 3.12.12 PyInstaller 生成 68.2 MiB 免安装 ZIP，内置 7 个平台插件（插件快照 bc13b28）。真实 OneFeed.exe 隔离启动、健康和工作台 API/路由冒烟通过，ZIP CRC 检查并解压通过。SHA256: `028a4fc1b5ae817096184783bbef57d410c193393c60013b879301427ac5169e`。
 - **实际便携跨版本验收（两次成功）**：从正式 v0.4.0 release 下载 ZIP 并核对官方 SHA256，分别解压旧版和新候选包，在全新临时 Windows 状态目录使用旧 EXE 建 v11；三个虚构条目、收藏备注、稍后再看/已读、四项非默认设置和七个插件版本/启用状态在新 EXE v14 逐项保持，通过真实 Windows Chrome 界面及新 API 冒烟。重复启动数据一致；在独立副本故意制造迁移错误，实际新 EXE 明确报告已回滚，schema、旧行及设置保持，原始 v11 备份 SHA256 不变，恢复备份后正式旧 EXE 能正常打开。详见 [升级验收](../specs/019-atomic-native-upgrade/verification.md) 与 `scripts/verify_upgrade_portable.py`。这不是 Inno 原位安装升级。
 - Inno Setup 编译安装器成功（51.3 MiB），SHA256: `7fcee38e075138609ac44d04d11867915eb5c4e83f70dcdef1f511eeaa583ad9`。仅编译安装器；未在用户系统实际安装、升级或卸载。
 - 正式 release、tag、远程推送及 CI 发布尚未执行。
+- 全局主题切换恢复及全站交互连续性改动已在后续开发树完成，旧候选包不包含这些最新改动；正式发布前必须按最新源码重打并验证 Windows 安装器与便携包。详见 [交互验收](../specs/021-interaction-motion/verification.md)。

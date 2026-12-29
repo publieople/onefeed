@@ -3,6 +3,7 @@ import {useSearchParams} from "react-router-dom";
 import {Heart, Star, Bookmark, NotebookPen} from "lucide-react";
 import type {OutletCtx} from "../App";
 import SectionTabs from "../components/SectionTabs";
+import ViewMotion from "../components/ui/ViewMotion";
 import FavoritesList from "../components/FavoritesList";
 import SavedList from "../components/SavedList";
 import SummaryList from "../components/SummaryList";
@@ -17,11 +18,11 @@ export default function CollectionPage({ctx}:{ctx:OutletCtx}){
  return <div className="mx-auto max-w-5xl min-w-0 pb-28 pt-6">
   <header className="mb-4"><h1 className="of-page-heading">收藏</h1><p className="of-page-caption">把重要内容、待阅读条目和摘要放在同一个地方。</p></header>
   <SectionTabs tabs={tabs} value={tab} label="收藏分类" onChange={t=>setParams(t==="favorites"?{}:{tab:t})}/>
-  <div className="mt-5 min-w-0">
+  <ViewMotion value={tab} className="mt-5 min-w-0">
     {tab==="platform"?<FollowingPage ctx={ctx} mode="collect" embedded/>:<section className="max-w-3xl">
       <p className="mb-3 text-sm text-muted">{hints[tab]}</p>
       <div className="of-panel min-h-20 overflow-hidden">{tab==="favorites"?<FavoritesList/>:tab==="saved"?<SavedList/>:<SummaryList/>}</div>
     </section>}
-  </div>
+  </ViewMotion>
  </div>;
 }

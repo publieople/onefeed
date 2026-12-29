@@ -34,7 +34,8 @@ def test_picker_is_discoverable_and_keyboard_reachable():
     assert "aria-pressed={on}" in picker
     assert "aria-expanded={open}" in picker
     assert "最多 {maxFit} 列" in picker, "宽度不够的档位要明说，不要静默降级"
-    assert 'useHotkeys("dialog", { escape: () => setOpen(false) }, open)' in picker
+    assert 'useHotkeys("dialog", { escape: close }, open)' in picker
+    assert "trigger.current?.focus" in picker
     feed = read("web/src/pages/FeedPage.tsx")
     for digit in "012345":
         assert '"alt+' + digit + '"' in feed, "Alt+数字 要能直接定列数"

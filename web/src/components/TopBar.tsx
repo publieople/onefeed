@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { RefreshCw, Settings } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import { NavLink, useLocation } from "react-router-dom";
 import { getJSON, type Health, type RunState } from "../api";
 import { DEMO } from "../demo";
-import { applyTheme, currentTheme, runThemeTransition, type Theme } from "../theme";
+import { applyTheme, currentTheme, runThemeTransition, subscribeTheme, type Theme } from "../theme";
 import CollectPill from "./CollectPill";
 import RefreshProgress from "./RefreshProgress";
+import PillRail from "./ui/PillRail";
 
 interface Props {
   health: Health | null;
@@ -17,6 +18,9 @@ interface Props {
 }
 
 export default function TopBar({ health, progress, onRefresh, onRetry }: Props) {
+  const pathname = useLocation().pathname;
+  const activePill = pathname === "/" ? "/" : ["/following", "/agent", "/collect"].find(path =>
+    pathname === path || pathname.startsWith(path + "/")) ?? null;
   const running = Boolean(progress?.running);
   const done = progress?.done ?? 0;
   const total = progress?.total ?? 0;
@@ -40,14 +44,13 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
 
   const [unread,setUnread]=useState(0);
   useEffect(()=>{if(DEMO)return;const refresh=()=>void getJSON<{unread:number}>("/api/watch/notifications?summary=true").then(r=>setUnread(r.unread)).catch(()=>{});refresh();const timer=window.setInterval(refresh,10000);window.addEventListener("onefeed:watch-notifications",refresh);return()=>{clearInterval(timer);window.removeEventListener("onefeed:watch-notifications",refresh);};},[]);
-  const [, setTheme] = useState<Theme>(() => currentTheme());
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
 
   const flipTheme = () => {
     const next: Theme = currentTheme() === "dark" ? "light" : "dark";
     // 换色和图标都要在同一帧里换掉，View Transition 抓到的「新页面」才是目标主题
     runThemeTransition(() => {
-      applyTheme(next);
-      flushSync(() => setTheme(next));
+      flushSync(() => applyTheme(next));
     });
   };
 
@@ -68,7 +71,7 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
       className="sticky top-0 z-30 border-b border-line bg-paper"
     >
       {/* 通栏：品牌贴左缘、操作贴右缘，和下面两栏同一条边线对齐 */}
-      <div className="relative flex h-14 w-full items-center gap-1 px-2 sm:gap-4 sm:px-6">
+      <div className="relative flex h-14 w-full items-center gap-1 px-2 max-[359px]:h-auto max-[359px]:flex-wrap max-[359px]:py-1 sm:gap-4 sm:px-6">
         <NavLink to="/" className="flex items-baseline gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-solid text-[13px] font-semibold text-solid-fg">
             O
@@ -79,17 +82,17 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           </span>
         </NavLink>
         {/* 四个核心区域；设置是全局工具，而不是第五个内容入口。 */}
-        <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap"><div className="of-segmented w-fit">
+        <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap max-[359px]:order-3 max-[359px]:basis-full"><PillRail value={activePill} className="of-segmented w-fit">
           {[
             {to:"/",name:"信息流",end:true},
             {to:"/following",name:"关注列表",end:false},
             {to:"/agent",name:"Agent",end:false},
             {to:"/collect",name:"收藏",end:false},
-          ].map(item=><NavLink key={item.to} to={item.to} end={item.end} className="of-choice h-9 shrink-0 px-2 text-[12px] sm:px-4 sm:text-[13px]">
+          ].map(item=><NavLink key={item.to} data-pill-value={item.to} to={item.to} end={item.end} className="of-choice h-9 shrink-0 px-1.5 text-[12px] max-[359px]:px-3 sm:px-4 sm:text-[13px]">
              {item.name}{item.to==="/following"&&unread>0&&<span aria-label={unread+" 条未读简报"} className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-solid px-1 text-[10px] text-solid-fg ring-2 ring-paper">{unread>99?"99+":unread}</span>}
           </NavLink>)}
-        </div></nav>
-        <div className="flex shrink-0 items-center gap-1">
+        </PillRail></nav>
+        <div className="flex shrink-0 items-center gap-1 max-[359px]:ml-auto">
           <div className="relative flex items-center">
             <RefreshProgress progress={progress} hint={hint} onRetry={onRetry} />
             <button onClick={clickRefresh} title={refreshTitle} aria-label={refreshTitle}
@@ -98,6 +101,15 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
             </button>
           </div>
           <div className="hidden lg:block"><CollectPill health={health} onRetry={onRetry} /></div>
+          <button
+            type="button"
+            onClick={flipTheme}
+            title={theme === "dark" ? "切换到亮色（T）" : "切换到暗色（T）"}
+            aria-label={theme === "dark" ? "切换到亮色" : "切换到暗色"}
+            className="flex hit-44 h-9 w-9 items-center justify-center rounded-full bg-wash text-ink transition hover:bg-selection focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {theme === "dark" ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+          </button>
           <NavLink
             to="/settings"
             title="设置"

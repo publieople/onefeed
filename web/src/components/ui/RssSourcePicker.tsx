@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Rss } from "lucide-react";
 import { popScope, pushScope } from "../../motion/useHotkeys";
+import { usePresence } from "../../motion/usePresence";
+import { useReducedMotion } from "framer-motion";
+import { DUR } from "../../motion/tokens";
 
 export interface RssSourceOption {
   id: string;
@@ -21,6 +24,10 @@ export default function RssSourcePicker({
   onChange: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  const presence = usePresence(open, reduce ? 0 : DUR.fast * 1000);
+  const popup = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (popup.current) popup.current.inert = !open; }, [open]);
   const [focusIndex, setFocusIndex] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -124,12 +131,12 @@ export default function RssSourcePicker({
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
         <ChevronDown size={14} className={"shrink-0 transition-transform motion-reduce:transition-none " + (open ? "rotate-180" : "")} aria-hidden />
       </button>
-      {open && (
-        <div className="absolute right-0 top-full z-40 mt-2 w-[min(18rem,calc(100vw-48px))] rounded-group border border-line bg-card p-1.5 shadow-pop">
+      {presence.mounted && (
+        <div ref={popup} aria-hidden={open ? undefined : true} data-popover-state={open?"open":"closed"} className={"of-popover absolute right-0 top-full z-40 mt-2 w-[min(18rem,calc(100vw-48px))] rounded-group border border-line bg-card p-1.5 shadow-pop "+(open?"":"pointer-events-none")}>
           <div
             ref={list}
             id={id}
-            role="listbox"
+            role={open ? "listbox" : undefined}
             aria-label="订阅来源"
             onKeyDown={step}
             className="max-h-[min(18rem,50vh)] space-y-0.5 overflow-y-auto overscroll-contain"

@@ -80,7 +80,7 @@ export const revealPopMs = (count: number) =>
 
 /** 切页：进来的一页从行进方向偏一点再归位，退出的反向淡出。 */
 export const pageVariants = (dir: 1 | -1) => ({
-  initial: { opacity: 0, y: 14 * dir, scale: 0.995 },
+  initial: { opacity: 0.65, y: 6 * dir, scale: 0.998 },
   animate: { opacity: 1, y: 0, scale: 1 },
   exit: { opacity: 0, y: -10 * dir, scale: 0.995 },
 });

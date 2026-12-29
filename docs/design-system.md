@@ -54,3 +54,25 @@
 - [桌面深色外观设置](images/2026-12-29-expressive-1440-dark-appearance.webp)
 
 - 信息流来源筛选采用独立 `RssSourcePicker`：与平台轨道同一固定高度，右侧固定宽度胶囊；自绘 listbox 浮层复用主题而非原生 select。打开、关闭或平台切换不应改变下方内容的布局位置。长名称在触发器截断、在菜单可折行；保留键盘操作与焦点回归。
+
+## 交互连续性（项目硬性要求）
+
+所有用户交互都应有即时、可识别的动效或反馈；**禁止画面硬跳**。动效不是等待：快速连续操作、可取消交互、输入、焦点和滚动位置优先；原生文字输入与系统文件选择保留系统行为。内容变化不能避免时，以固定槽位、平滑高度、FLIP 或清楚的加载态保持连续，而非骤然插行或整页闪白。减动态模式取消大位置/缩放和不必要动画，状态仍明确。
+
+| token | 时长 | 适用 |
+|---|---:|---|
+| micro | 140ms | hover、按下、图标和颜色 |
+| fast | 160ms | 小视图过渡、菜单 |
+| base | 240ms | 滑动胶囊、面板及折叠 |
+| page | 260ms | 路由页面 |
+| list | 340ms | 列表项入场/布局变化 |
+
+统一快起慢收曲线 cubic-bezier(0.22,1,0.36,1)，取 `motion/tokens.ts` 及 `theme.css` 对应变量。使用 `PillRail` 共享真实 x/y/宽高插值；`ViewMotion` 不重挂载子树；`AnimatedDisclosure`/ `AnimatedDetails` 处理高度和退出；通用 `of-popover` 与 `AnimatePresence` 管理浮层离场及焦点。用有限运动的媒介查询和全局 MotionConfig 尊重系统偏好。顶栏全局亮暗胶囊与设置主题选项同步，不增加主导航入口。
+
+[全站审计与实测](../specs/021-interaction-motion/verification.md)；以下为实际浏览器隔离演示截图：
+- [1440-theme-dark](images/2026-12-29-motion-1440-theme-dark.webp)
+- [390-theme-control-final](images/2026-12-29-motion-390-theme-control-final.webp)
+- [1440-rss-final-motion](images/2026-12-29-motion-1440-rss-final-motion.webp)
+- [source-confirm](images/2026-12-29-motion-source-confirm.webp)
+- [task-created](images/2026-12-29-motion-task-created.webp)
+- [discovery-result](images/2026-12-29-motion-discovery-result.webp)

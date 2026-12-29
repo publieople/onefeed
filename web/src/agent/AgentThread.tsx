@@ -8,22 +8,26 @@ import { HINTS, useAgentActions, useAgentSession } from "./AgentProvider";
 
 /** 一轮对话的内容：用户气泡、Agent 的答复 + 轨迹 + 结果行 + 后续动作。三处形态共用。 */
 export default function AgentThread({ padding = "px-4 py-4" }: { padding?: string }) {
-  const { turns, busy, live, answered, answeredAsk, stopping, saved } = useAgentSession();
+  const { threadId, turns, busy, live, answered, answeredAsk, stopping, saved } = useAgentSession();
   const { ask, stop, confirm, answer, toggleSave, openItem, applyFilter } = useAgentActions();
   const listRef = useRef<HTMLDivElement | null>(null);
+  const nearBottom = useRef(true);
 
-  // 新消息 / 轨迹更新都往下贴：过程在长，视线得跟着走
+  useEffect(() => { nearBottom.current = true; }, [threadId]);
+
+  // 只在读者停留在底部时跟随新消息；向上阅读旧消息不会被拉走。
   useEffect(() => {
     const el = listRef.current;
-    if (!el) return;
+    if (!el || !nearBottom.current) return;
     // 走缓动引擎的坐标系：直接赋 scrollTop 会被下一帧的旧 target 拉回去（实测 345→0→900ms 又回 345）。
     // immediate 写位置，不产生一次追不上的平滑滚动。
     scrollInstant(el, el.scrollHeight);
-  }, [turns.length, busy, live?.events.length]);
+  }, [threadId, turns.length, busy, live?.events.length]);
 
   return (
     <div
       ref={listRef}
+      onScroll={event => { const el=event.currentTarget; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72; }}
       aria-live="polite"
       aria-relevant="additions text"
       data-smooth-scroll

@@ -21,6 +21,10 @@
   --radius-card: 14px;
   --radius-group: 20px;
   --radius-panel: 26px;
+  --of-motion-micro: 0.14s;
+  --of-motion-fast: 0.16s;
+  --of-motion-base: 0.24s;
+  --of-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* 危险动作（删插件、清 key）：亮色下压深一点，别用刺眼的纯红 */
   --c-danger: 185 40 46;
   --c-danger-fg: 255 255 255;
@@ -851,4 +855,50 @@ html.theme-vt [data-vt="topbar"] {
 @media (max-width: 639px) {
   .of-segmented { flex-wrap: nowrap; }
   .of-button, .of-primary { min-height: 44px; }
+}
+
+
+/* One moving selection surface. Controls don't move; only the absolute pill does. */
+.of-pill-indicator {
+  transition: transform var(--of-motion-base) var(--of-motion-ease),
+    width var(--of-motion-base) var(--of-motion-ease),
+    height var(--of-motion-base) var(--of-motion-ease), opacity var(--of-motion-micro) ease;
+}
+.of-pill-rail [data-pill-value] { position: relative; z-index: 1; }
+.of-pill-rail .of-choice[aria-current="page"],
+.of-pill-rail .of-setting-nav[aria-current="page"] {
+  background-color: transparent;
+  color: rgb(var(--c-selection-fg));
+}
+.of-pill-rail .of-choice[aria-current="page"]:hover,
+.of-pill-rail .of-setting-nav[aria-current="page"]:hover { background-color: transparent; }
+@keyframes of-view-appear {
+  from { opacity: 0.62; }
+  to { opacity: 1; }
+}
+.of-view-enter { animation: of-view-appear 0.18s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .of-pill-indicator { transition: none !important; }
+  .of-view-enter { animation: none !important; }
+}
+
+/* Shared feedback for link-shaped controls and paper fields. */
+.of-choice, .of-button, .of-primary, .of-setting-nav, .of-icon-button {
+  transition: transform var(--of-motion-micro) var(--of-motion-ease),
+    background-color var(--of-motion-fast) ease, color var(--of-motion-fast) ease, box-shadow var(--of-motion-fast) ease, opacity var(--of-motion-fast) ease;
+}
+a.of-choice:active, a.of-button:active, label.of-button:active { transform: scale(.975); }
+.of-field { transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease; }
+.of-field:focus { border-color: rgb(var(--c-accent)); }
+.of-popover {
+  transform-origin: top right;
+  transition: opacity var(--of-motion-fast) ease, transform var(--of-motion-fast) var(--of-motion-ease);
+}
+.of-popover[data-popover-state="open"] { animation: of-popover-enter var(--of-motion-fast) var(--of-motion-ease) both; }
+.of-popover[data-popover-state="closed"] { opacity: 0; transform: translateY(-4px) scale(.98); }
+@keyframes of-popover-enter { from { opacity:0;transform:translateY(-4px) scale(.98); } to { opacity:1;transform:none; } }
+@media (prefers-reduced-motion: reduce) {
+ .of-choice, .of-button, .of-primary, .of-setting-nav, .of-icon-button, .of-field, .of-popover { transition:none !important; }
+ .of-popover { animation:none !important; transform:none !important; }
+ a.of-choice:active, a.of-button:active, label.of-button:active { transform:none; }
 }

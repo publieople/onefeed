@@ -64,7 +64,8 @@ def card_actions_sit_inside_a_link_without_navigating() -> None:
 
 @case
 def card_menu_is_a_real_menu() -> None:
-    assert 'role="menu"' in MENU and 'role="menuitem"' in MENU
+    assert 'role={present?"menu":undefined}' in MENU and 'role="menuitem"' in MENU
+    assert 'aria-hidden={present?undefined:true}' in MENU and "ref.current.inert=!present" in MENU
     assert "createPortal" in MENU, "菜单要挂到 body，别被卡片的 overflow 裁掉"
     assert 'event.key === "Escape"' in MENU or "Escape" in MENU, "Esc 要能关"
     assert "pointerdown" in MENU, "点外面要关"

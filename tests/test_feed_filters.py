@@ -86,7 +86,8 @@ def test_rss_source_filter_keeps_one_row() -> None:
     assert '<select id="rss-source"' not in FEED
     assert 'data-feed-summary=""' in FEED and 'h-10 line-clamp-2' in FEED
     assert 'sp.delete("source")' in FEED and 'sourceId: id, platforms: ["rss"]' in row
-    assert 'aria-haspopup="listbox"' in SOURCE_PICKER and 'role="listbox"' in SOURCE_PICKER
+    assert 'aria-haspopup="listbox"' in SOURCE_PICKER and 'role={open ? "listbox" : undefined}' in SOURCE_PICKER
+    assert 'aria-hidden={open ? undefined : true}' in SOURCE_PICKER and "popup.current.inert = !open" in SOURCE_PICKER
     assert 'aria-selected={on}' in SOURCE_PICKER and 'preventScroll: true' in SOURCE_PICKER
     assert 'absolute right-0 top-full' in SOURCE_PICKER and 'w-[132px] shrink-0' in SOURCE_PICKER
 

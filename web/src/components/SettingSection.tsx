@@ -33,10 +33,15 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="text-[15px] font-semibold tracking-tight">{title}</span>
-            {open ? null : <ChevronDown size={13} className="text-fade opacity-0" aria-hidden />}
           </span>
-          {desc && !open ? <span className="mt-0.5 block truncate text-[12px] text-fade">{desc}</span> : null}
-          {!open && summary ? <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{summary}</span> : null}
+          <AnimatePresence initial={false}>
+            {!open && (desc || summary) ? <motion.span key="summary" className="block overflow-hidden"
+              initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}}
+              transition={{duration:reduce?0:0.2,ease:EASE}}>
+              {desc ? <span className="mt-0.5 block truncate text-[12px] text-fade">{desc}</span> : null}
+              {summary ? <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{summary}</span> : null}
+            </motion.span> : null}
+          </AnimatePresence>
         </span>
         <motion.span
           aria-hidden

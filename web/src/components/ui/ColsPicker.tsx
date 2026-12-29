@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
 import { Check, Columns3 } from "lucide-react";
-import { DUR, EASE } from "../../motion/tokens";
+import { DUR } from "../../motion/tokens";
+import { usePresence } from "../../motion/usePresence";
 import { popScope, pushScope, useHotkeys } from "../../motion/useHotkeys";
 import type { ColsChoice } from "../../layout/useGridCols";
 
@@ -30,7 +31,13 @@ interface Props {
  */
 export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
   const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open, reduce ? 0 : DUR.fast * 1000);
+  useEffect(() => { if (popup.current) popup.current.inert = !open; }, [open]);
+  const close = () => { setOpen(false); trigger.current?.focus({preventScroll:true}); };
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +52,7 @@ export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
     };
   }, [open]);
 
-  useHotkeys("dialog", { escape: () => setOpen(false) }, open);
+  useHotkeys("dialog", { escape: close }, open);
 
   const label = choice === "auto" ? "自动 · " + cols + " 列" : cols + " 列";
   const clamped = typeof choice === "number" && choice > maxFit;
@@ -53,6 +60,7 @@ export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
   return (
     <div ref={wrap} className="relative">
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true"
@@ -66,14 +74,13 @@ export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
         {label}
       </button>
 
-      {open ? (
-        <motion.div
-          initial={{ opacity: 0, y: -6, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: DUR.micro, ease: EASE }}
-          role="group"
+      {presence.mounted ? (
+        <div ref={popup}
+          role={open?"group":undefined}
+          aria-hidden={open?undefined:true}
           aria-label="每行卡片数"
-          className="absolute right-0 top-full z-20 mt-2 w-[232px] rounded-card border border-line bg-paper p-1.5 shadow-pop"
+          data-popover-state={open?"open":"closed"}
+          className={"of-popover absolute right-0 top-full z-20 mt-2 w-[232px] rounded-card border border-line bg-paper p-1.5 shadow-pop "+(open?"":"pointer-events-none")}
         >
           {OPTIONS.map((opt) => {
             const on = opt.value === choice;
@@ -85,7 +92,7 @@ export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
                 aria-pressed={on}
                 onClick={() => {
                   onChange(opt.value);
-                  setOpen(false);
+                  close();
                 }}
                 className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
                   on ? "bg-wash text-ink" : "text-muted hover:bg-wash/60 hover:text-ink"
@@ -105,7 +112,7 @@ export default function ColsPicker({ choice, cols, maxFit, onChange }: Props) {
               当前宽度最多 {maxFit} 列，选的大档位会先记着，窗口变宽再展开。
             </p>
           ) : null}
-        </motion.div>
+        </div>
       ) : null}
     </div>
   );

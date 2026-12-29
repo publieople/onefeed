@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Copy, ExternalLink, LogIn, LogOut, RefreshCw, RotateCcw, Save, Rss, Brain, Palette, Database, Sun, Moon, ChevronRight } from "lucide-react";
+import { Copy, ExternalLink, LogIn, LogOut, RefreshCw, RotateCcw, Save, Rss, Brain, Palette, Database, Sun, Moon, Monitor, ChevronRight } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { OutletCtx } from "../App";
 import {
@@ -28,7 +28,9 @@ import SourcesPage from "./SourcesPage";
 import MarketPage from "./MarketPage";
 import SubscriptionDiscovery from "../components/SubscriptionDiscovery";
 import SectionTabs from "../components/SectionTabs";
-import { applyTheme, currentTheme, runThemeTransition, type Theme } from "../theme";
+import PillRail from "../components/ui/PillRail";
+import ViewMotion from "../components/ui/ViewMotion";
+import { applyTheme, currentTheme, currentThemePreference, resolveTheme, runThemeTransition, subscribeTheme, type ThemePreference } from "../theme";
 import SettingSection from "../components/SettingSection";
 import AiProviders from "../components/AiProviders";
 import { choiceDialog, confirmDialog } from "../components/ui/Confirm";
@@ -170,14 +172,12 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
   const category = CATEGORIES.find(c=>c.id===sectionParam)?.id ?? (sectionParam==="agent"?"ai":sectionParam==="status"||sectionParam==="collect"?"advanced":"sources");
   const sourceView = SOURCE_VIEWS.find(v=>v.id===searchParams.get("view"))?.id ?? (sectionParam==="auth"?"connections":sectionParam==="plugins"?"plugins":"subscriptions");
   const current = CATEGORIES.find(c=>c.id===category)!;
-  const [theme,setTheme] = useState<Theme>(()=>currentTheme());
-  useEffect(()=>{
-    const observer=new MutationObserver(()=>setTheme(currentTheme()));
-    observer.observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
-    return ()=>observer.disconnect();
-  },[]);
-  const changeTheme=(next:Theme)=>{
-    if(currentTheme()!==next)runThemeTransition(()=>{applyTheme(next);flushSync(()=>setTheme(next));});
+  const theme = useSyncExternalStore(subscribeTheme, currentThemePreference);
+  const changeTheme = (next: ThemePreference) => {
+    if (currentThemePreference() === next) return;
+    // Even if the resolved color is unchanged, store the chosen mode (e.g. system light → explicit light).
+    if (currentTheme() === resolveTheme(next)) applyTheme(next);
+    else runThemeTransition(() => flushSync(() => applyTheme(next)));
   };
   useEffect(()=>{if(sectionParam==="agent")setOpen(prev=>({...prev,agent:true}));},[sectionParam]);
   const switchCategory=(id:string,view?:string)=>setSearchParams({section:id,...(view?{view}:{})},{replace:true});
@@ -568,15 +568,16 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
         {dirty&&<button type="button" disabled={saving} onClick={()=>void saveSettings()} className="inline-flex items-center gap-2 rounded-full bg-solid px-4 py-2 text-sm text-solid-fg"><Save size={14}/>保存改动</button>}
       </header>
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-panel bg-wash/65 p-1.5 lg:sticky lg:top-[76px] lg:self-start lg:flex lg:flex-col lg:p-2">
-          {CATEGORIES.map(c=><button key={c.id} type="button" aria-current={category===c.id?"page":undefined} onClick={()=>switchCategory(c.id)} className="of-setting-nav">
-            <c.icon size={18} className="shrink-0"/><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{c.label}</span><span className="mt-0.5 hidden text-[11px] leading-relaxed lg:block">{c.desc}</span></span>{category===c.id&&<ChevronRight size={15} className="hidden shrink-0 lg:block"/>}
+        <PillRail as="nav" label="设置分类" value={category} className="grid grid-cols-2 gap-1 rounded-panel bg-wash/65 p-1.5 lg:sticky lg:top-[76px] lg:self-start lg:flex lg:flex-col lg:p-2">
+          {CATEGORIES.map(c=><button key={c.id} data-pill-value={c.id} type="button" aria-current={category===c.id?"page":undefined} onClick={()=>switchCategory(c.id)} className="of-setting-nav">
+            <c.icon size={18} className="shrink-0"/><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{c.label}</span><span className="mt-0.5 hidden text-[11px] leading-relaxed lg:block">{c.desc}</span></span><ChevronRight size={15} className={"hidden shrink-0 transition-opacity lg:block "+(category===c.id?"opacity-100":"opacity-0")} aria-hidden/>
           </button>)}
-        </nav>
-        <div className="min-w-0 space-y-4">
+        </PillRail>
+        <ViewMotion value={category} className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold tracking-tight">{current.label}</h2><p className="mt-1 text-sm text-muted">{current.desc}</p></div>{resetKeys.length>0&&<button type="button" onClick={()=>void resetCategory()} disabled={!form||!defaults} className="of-button">恢复默认值</button>}</div>
           {category==="sources"&&<>
             <SectionTabs tabs={SOURCE_VIEWS} value={sourceView} label="来源设置" onChange={v=>switchCategory("sources",v)}/>
+            <ViewMotion value={sourceView} className="space-y-4">
             {sourceView==="subscriptions"&&<SourcesPage ctx={ctx} embedded/>}
             {sourceView==="connections"&&<><SubscriptionDiscovery mode="config" onAdded={()=>ctx.bump()}/>          <SettingSection
             id="auth"
@@ -767,6 +768,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                 </label></>}
 </section></>}
             {sourceView==="market"&&<MarketPage ctx={ctx} embedded/>}
+            </ViewMotion>
           </>}
           {category==="ai"&&<>          <SettingSection
             id="ai"
@@ -934,9 +936,9 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
             )}
           </SettingSection></>}
           {category==="appearance"&&<><section className="of-panel p-5 space-y-4">
-  <div><h3 className="font-semibold">主题</h3><p className="mt-1 text-xs text-muted">选择明亮或深色外观，立即生效。</p></div>
-  <div className="grid grid-cols-2 gap-3">
-    {([{id:"light",name:"明亮",icon:Sun},{id:"dark",name:"深色",icon:Moon}] as const).map(t=><button key={t.id} type="button" aria-pressed={theme===t.id} onClick={()=>changeTheme(t.id)} className={"rounded-group border p-4 text-left "+(theme===t.id?"border-transparent bg-selection text-selection-fg":"border-line hover:bg-wash")}><t.icon size={19}/><span className="mt-2 block text-sm font-medium">{t.name}</span></button>)}
+  <div><h3 className="font-semibold">主题</h3><p className="mt-1 text-xs text-muted">跟随系统或固定明亮、深色外观，立即生效。也可以用右上角按钮或 T 快捷键切换。</p></div>
+  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+    {([{id:"system",name:"跟随系统",icon:Monitor},{id:"light",name:"明亮",icon:Sun},{id:"dark",name:"深色",icon:Moon}] as const).map(t=><button key={t.id} type="button" aria-pressed={theme===t.id} onClick={()=>changeTheme(t.id)} className={"min-w-0 rounded-group border p-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:p-4 "+(theme===t.id?"border-transparent bg-selection text-selection-fg":"border-line hover:bg-wash")}><t.icon size={19}/><span className="mt-2 block text-sm font-medium">{t.name}</span></button>)}
   </div>
 </section>
 <section className="of-panel p-5 space-y-4">
@@ -1113,7 +1115,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                 </div></>}
   <div className="border-t border-line pt-3"><p className="text-sm font-medium">本地状态目录</p><p className="mt-2 break-all font-mono text-xs text-muted">{resolved?.state_dir ?? "—"}</p></div>
 </section></>}
-        </div>
+        </ViewMotion>
       </div>
           <AnimatePresence initial={false}>
             {dirty ? (
