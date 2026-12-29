@@ -156,6 +156,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [plugins, setPlugins] = useState<PluginsResponse | null>(null);
+  const [pluginsLoading,setPluginsLoading]=useState(true);
   const [auth, setAuth] = useState<Record<string, AuthState>>({});
   const [authRows, setAuthRows] = useState<string[]>([]);
   const [login, setLogin] = useState<Record<string, LoginStatus>>({});
@@ -191,6 +192,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
   const guardRef = useRef<(to: string) => void>(() => {});
 
   const load = useCallback(async () => {
+    setPluginsLoading(true);
     try {
       const [h, p, s, rowsResp] = await Promise.all([
         getJSON<Health>("/api/health"),
@@ -225,7 +227,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
       setAuthRows(states.filter((st) => st.can_login || st.cli).map((st) => st.plugin));
     } catch (err) {
       setNote((err as Error).message);
-    }
+    } finally { setPluginsLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -697,9 +699,9 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
             desc="启用或停用某个平台"
             summary={
               <>
-                <span>{installed.length} 个</span>
+                {plugins?<><span>{installed.length} 个</span>
                 <span className="text-fade">·</span>
-                <span>{enabledCount} 个在用</span>
+                <span>{enabledCount} 个在用</span></>:<span>{pluginsLoading?"正在读取…":"读取失败"}</span>}
               </>
             }
             open={Boolean(open.plugins)}
@@ -709,7 +711,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
               {installed.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-2.5 py-2.5">
                   <span className="h-[7px] w-[7px] rounded-full" style={{ background: platform(p.id).tint }} />
-                  <span className="text-[13px]">{p.name || platform(p.id).label}</span>
+                  <span className="text-[13px]">{p.name && p.name!==p.id?p.name:platform(p.id).label}</span>
                   <span className="text-[11px] text-fade">v{p.version}</span>
                   {p.features?.includes("comments") ? (
                     <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/10 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">评论区</span>
@@ -721,7 +723,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     onClick={() => void toggle(p.id, !p.enabled)}
                     role="switch"
                     aria-checked={Boolean(p.enabled)}
-                    aria-label={(p.name || platform(p.id).label) + (p.enabled ? "：已启用" : "：已停用")}
+                    aria-label={(p.name && p.name!==p.id?p.name:platform(p.id).label) + (p.enabled ? "：已启用" : "：已停用")}
                     className={"ml-auto h-6 w-11 rounded-full p-0.5 transition " + (p.enabled ? "bg-solid" : "bg-line")}
                     title={p.enabled ? "点击停用" : "点击启用"}
                   >
@@ -729,7 +731,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   </button>
                 </li>
               ))}
-              {!installed.length ? <li className="py-3 text-[13px] text-muted">还没装插件，去市场挑两个。</li> : null}
+              {!plugins?<li className="py-3 text-[13px] text-muted" role="status">{pluginsLoading?"正在读取已装插件…":<span>未能读取插件列表。 <button className="of-button" onClick={()=>void load()}>重试</button></span>}</li>:!installed.length?<li className="py-3 text-[13px] text-muted">还没装插件，去市场挑两个。</li>:null}
             </ul>
             {plugins?.errors?.length ? <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-300">有插件加载失败：{plugins.errors.join("；")}</p> : null}
           </SettingSection><section className="of-panel p-5 space-y-4">
