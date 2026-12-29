@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useLocation } from "react-router-dom";
 import { Info } from "lucide-react";
@@ -51,7 +51,48 @@ export default function Shell({
 }) {
   const shell = useShell();
   const location=useLocation();
-  const focusPage=location.pathname.startsWith("/agent")||location.pathname==="/settings"||location.pathname==="/following"||location.pathname==="/collect";
+  // The workbench belongs to the shell, never to a route. On narrow screens it
+  // remains the same mounted component in an accessible overlay.
+  const mobile = shell.left === "hidden";
+  const [mobileLeftOpen,setMobileLeftOpen]=useState(false);
+  const leftDrawer = mobile && mobileLeftOpen;
+  const leftRef=useRef<HTMLDivElement>(null);
+  const demoBannerRef=useRef<HTMLDivElement>(null);
+  const [bannerHeight,setBannerHeight]=useState(0);
+  useLayoutEffect(()=>{
+    const banner=demoBannerRef.current;
+    if(!banner){setBannerHeight(0);return;}
+    const measure=()=>setBannerHeight(banner.getBoundingClientRect().height);
+    measure();const observer=new ResizeObserver(measure);observer.observe(banner);
+    return()=>observer.disconnect();
+  },[health?.demo]);
+  const leftTrigger=useRef<HTMLElement|null>(null);
+  const closeLeft=()=>setMobileLeftOpen(false);
+  const dismissLeft=()=>{
+    closeLeft();
+    requestAnimationFrame(()=>{const trigger=leftTrigger.current??document.querySelector<HTMLElement>('button[aria-controls="onefeed-left-workbench"]');trigger?.focus({preventScroll:true});});
+  };
+  const toggleLeft=()=>{if(mobile){if(leftDrawer)dismissLeft();else setMobileLeftOpen(true);}else shell.toggleLeft();};
+  useEffect(()=>{setMobileLeftOpen(false);},[location.pathname,mobile]);
+  useEffect(()=>{const open=()=>setMobileLeftOpen(true);window.addEventListener("onefeed:left",open);return()=>window.removeEventListener("onefeed:left",open);},[]);
+  useLayoutEffect(()=>{
+    if(leftRef.current)leftRef.current.inert=mobile&&!leftDrawer;
+    if(!leftDrawer)return;
+    leftTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    leftRef.current?.querySelector<HTMLElement>('button[aria-label="收起 Agent 工作台"]')?.focus({preventScroll:true});
+    const trap=(event:KeyboardEvent)=>{
+      if(event.key!=="Tab")return;
+      const nodes=Array.from(leftRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),a[href],input")??[]).filter(el=>el.getClientRects().length&&!el.closest('[data-on="false"]'));
+      if(!nodes.length)return;
+      const first=nodes[0],last=nodes[nodes.length-1];
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+    };
+    document.addEventListener("keydown",trap);
+    return()=>{document.removeEventListener("keydown",trap);if(leftRef.current?.contains(document.activeElement))leftTrigger.current?.focus({preventScroll:true});};
+  },[mobile,leftDrawer]);
+  useEffect(()=>{if(!leftDrawer)return;pushScope("dialog");return()=>popScope("dialog");},[leftDrawer]);
+  useHotkeys("dialog",{escape:dismissLeft},leftDrawer);
   const { mode, onItemPage } = useAgentSurface();
   const { close } = useAgentActions();
 
@@ -66,7 +107,7 @@ export default function Shell({
   // 抽屉得先留着才能播退场：它滑出去之后才是真的卸载
   const drawer = usePresence(drawerOpen, 240);
 
-  const leftW = focusPage || shell.left === "hidden" ? 0 : shell.left === "full" ? LEFT_W_FULL : LEFT_W_RAIL;
+  const leftW = mobile ? 0 : shell.left === "full" ? LEFT_W_FULL : LEFT_W_RAIL;
   const railOpen = pinned && (shell.rightOpen || rail);
   const reduce = useReducedMotion() ?? false;
 
@@ -103,7 +144,7 @@ export default function Shell({
   }, []);
 
   // [ ] 开合两侧；右抽屉打开时压一层 dialog 作用域，Esc 先关最上面那层
-  useHotkeys("global", { "[": shell.toggleLeft, "]": shell.toggleRight });
+  useHotkeys("global", { "[": toggleLeft, "]": shell.toggleRight });
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -130,6 +171,7 @@ export default function Shell({
     const onRail = (event: Event) => {
       const detail = (event as CustomEvent<{ tab?: RailTab }>).detail;
       setRailTab(detail?.tab ?? "saved");
+      closeLeft();
       // Agent 正占着这一栏时，先把它收掉，否则列表会被对话顶掉
       if (rail) close();
       openRight(true);
@@ -147,12 +189,13 @@ export default function Shell({
       >
         跳到内容
       </a>
-      <TopBar health={health} progress={progress} onRefresh={onRefresh} onRetry={onRetry} />
+      <TopBar health={health} progress={progress} onRefresh={onRefresh} onRetry={onRetry} mobileSidebar={mobile} sidebarOpen={leftDrawer} onSidebar={toggleLeft} />
 
       {/* 演示模式不是「坏掉」，但必须说清楚：它读的是本地样例，刷新只是重放同一批。
           不说就会被当成「刷新不生效」——2026-11-21 用户就是这么问的。 */}
       {health?.demo ? (
         <div
+          ref={demoBannerRef}
           role="status"
           className="border-b border-line bg-wash/70 px-5 py-1.5 text-[12px] text-muted"
         >
@@ -181,27 +224,26 @@ export default function Shell({
         {/* 这一层是左栏本身：宽度跟右栏同一套补间，展开/收起时才不会整块瞬移。
             两段内容共用一个容器，点收起时那一列从 240 挤到 64，中间列跟着变宽。
             initial={false}：首次挂载直接落在当前宽度，别从上一次的值补一遍。 */}
-        {!focusPage && shell.left !== "hidden" ? (
-          <motion.div
-            data-shell-left={shell.left}
-            initial={false}
-            animate={{ width: leftW }}
-            transition={reduce ? { duration: 0 } : { duration: DUR.page, ease: EASE }}
-            // z-40：抬到底部渐隐层（AgentLauncher 那条 fixed inset-x-0 h-28，z-30）之上。
-            // 那条渐变是为「卡片滚到底淡进纸面」做的，横跨整个视口，会顺手把左栏底部
-            // 「稍后再看 / 快捷键 / 设置」刷成灰的，看着像被禁用了。两栏都是不透明纸色底，
-            // 抬上去就把渐变挡回内容区，不用去算列宽。
-            // top-[57px] / 100vh-57px：顶栏 h-14 加 1px 分隔线才是它真正的下沿，
-            // 用 top-14 会让栏底多出 1px 落到视口外
-            className="shell-col sticky top-[57px] z-40 h-[calc(100vh-57px)] min-w-0 shrink-0 overflow-hidden border-r border-line bg-paper"
-          >
-            {shell.left === "full" ? (
-              <AgentSidebar onCollapse={shell.toggleLeft} onHelp={onHelp} />
-            ) : (
-              <AgentSidebar collapsed onExpand={shell.toggleLeft} onHelp={onHelp} />
-            )}
-          </motion.div>
-        ) : null}
+        <AnimatePresence initial={false}>{leftDrawer&&<motion.button type="button" aria-hidden tabIndex={-1}
+          onClick={dismissLeft} className="fixed inset-0 z-[46] cursor-default bg-black/30"
+          initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:reduce?0:DUR.fast}}/>}</AnimatePresence>
+        <motion.div
+          id="onefeed-left-workbench" ref={leftRef}
+          data-shell-left={shell.left} data-mobile-open={leftDrawer}
+          role={leftDrawer?"dialog":undefined} aria-modal={leftDrawer?true:undefined}
+          aria-label={leftDrawer?"Agent 工作台":undefined}
+          aria-hidden={mobile&&!leftDrawer?true:undefined}
+          style={mobile?undefined:{height:`calc(100dvh - 57px - ${bannerHeight}px)`}}
+          initial={false}
+          animate={mobile?{width:LEFT_W_FULL,x:leftDrawer?0:-LEFT_W_FULL}:{width:leftW,x:0}}
+          transition={reduce ? { duration: 0 } : { duration: DUR.page, ease: EASE }}
+          className={mobile
+            ?"shell-col fixed bottom-0 left-0 top-0 z-[47] h-[100dvh] min-w-0 shrink-0 overflow-hidden border-r border-line bg-paper shadow-pop "+(!leftDrawer?"pointer-events-none":"")
+            :"shell-col sticky top-[57px] z-40 h-[calc(100vh-57px)] min-w-0 shrink-0 overflow-hidden border-r border-line bg-paper"}
+        >
+          <AgentSidebar collapsed={!mobile&&shell.left==="rail"} onExpand={toggleLeft} onCollapse={toggleLeft}
+            onNavigate={closeLeft} onHelp={()=>{closeLeft();onHelp();}}/>
+        </motion.div>
 
         {/* 中间列吃掉剩下的宽度：不再写死 max-w，宽屏就真的铺满。
             可读性靠内层的 1240 上限，而不是把整列缩成一个居中的窄条。 */}

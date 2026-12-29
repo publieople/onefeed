@@ -118,7 +118,7 @@ def test_agent_survives_navigation() -> None:
     assert "setFocus({ id: item.id" in ITEM, "详情页没告诉 Agent 在看哪条"
     # 全页形态
     assert 'path="/agent"' in APP and 'path="/agent/:threadId"' in APP
-    assert "loadHistory" in AGENT_PAGE and "AgentThreadView" in AGENT_PAGE
+    assert "refreshHistory" in read("agent", "AgentSidebar.tsx") and "AgentThreadView" in AGENT_PAGE
 
 
 @case

@@ -12,8 +12,8 @@ import {
   Sparkles,
   Star,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getJSON, listFavorites, type AgentThread, type FeedResponse } from "../api";
 import { useAgentActions, useAgentHistory, useAgentSession } from "./AgentProvider";
 
@@ -40,6 +40,17 @@ export default function AgentSidebar({
   onNavigate?: () => void;
   onHelp?: () => void;
 }) {
+  const location=useLocation();const navigate=useNavigate();const onAgentPage=location.pathname.startsWith("/agent");
+  const sidebarRef=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    const root=sidebarRef.current;
+    if(!root)return;
+    const hidden=root.querySelector<HTMLElement>(collapsed?'[data-shell-layer="full"]':'[data-shell-layer="rail"]');
+    const visible=root.querySelector<HTMLElement>(collapsed?'[data-shell-layer="rail"]':'[data-shell-layer="full"]');
+    if(visible)visible.inert=false;
+    if(hidden?.contains(document.activeElement))visible?.querySelector<HTMLElement>(collapsed?'button[aria-label="展开 Agent 工作台"]':'button[aria-label="收起 Agent 工作台"]')?.focus({preventScroll:true});
+    if(hidden)hidden.inert=true;
+  },[collapsed]);
   const { items, loading } = useAgentHistory();
   const { threadId, turns, busy } = useAgentSession();
   const { refreshHistory, resumeThread, newThread, openWith } = useAgentActions();
@@ -82,21 +93,22 @@ export default function AgentSidebar({
 
   const start = () => {
     newThread();
-    openWith();
+    if(onAgentPage)navigate("/agent");else openWith();
     onNavigate?.();
   };
 
   const resume = (thread: AgentThread) => {
-    void resumeThread(thread);
+    if(onAgentPage)navigate("/agent/"+encodeURIComponent(thread.id));else void resumeThread(thread);
     onNavigate?.();
   };
 
   return (
-    <aside aria-label="Agent 工作台" className="relative h-full w-full overflow-hidden">
+    <aside ref={sidebarRef} aria-label="Agent 工作台" className="relative h-full w-full overflow-hidden">
       {/* 展开层：固定 240（= 外壳 LEFT_W_FULL）。外层列变宽时只是把它多露出来一截 */}
       <div
         data-shell-layer="full"
         data-on={!collapsed}
+        aria-hidden={collapsed?true:undefined}
         className="side-layer absolute inset-y-0 left-0 flex w-[240px] flex-col"
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
@@ -212,13 +224,13 @@ export default function AgentSidebar({
             快捷键
             <kbd className="ml-auto rounded border border-line px-1 text-[10px] text-fade">?</kbd>
           </button>
-          <Link
-            to="/settings"
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-muted transition hover:bg-wash hover:text-ink"
+          <NavLink
+            to="/settings" onClick={onNavigate}
+            className={({isActive})=>"flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition "+(isActive?"bg-selection text-selection-fg":"text-muted hover:bg-wash hover:text-ink")}
           >
             <Settings size={13} />
             设置
-          </Link>
+          </NavLink>
           {turns.length ? (
             <p className="mt-1 flex items-center gap-1 px-2 text-[11px] text-fade">
               <ChevronRight size={10} />
@@ -232,6 +244,7 @@ export default function AgentSidebar({
       <div
         data-shell-layer="rail"
         data-on={collapsed}
+        aria-hidden={!collapsed?true:undefined}
         className="side-layer absolute inset-y-0 left-0 flex w-16 flex-col items-center gap-1 py-2"
       >
         <button
@@ -257,6 +270,7 @@ export default function AgentSidebar({
               key={thread.id}
               onClick={() => resume(thread)}
               title={thread.title}
+              aria-current={thread.id === threadId ? "true" : undefined}
               aria-label={"继续：" + thread.title}
               className={
                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[11.5px] transition hover:bg-wash " +
@@ -289,6 +303,9 @@ export default function AgentSidebar({
             <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-ink" aria-hidden />
           ) : null}
         </button>
+        <button onClick={()=>window.dispatchEvent(new CustomEvent("onefeed:rail",{detail:{tab:"summaries"}}))}
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-wash hover:text-ink"
+          aria-label={"AI 总结（"+summaryCount+" 条）"} title="AI 总结"><NotebookPen size={15}/></button>
         <button
           onClick={onHelp}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-wash hover:text-ink"
@@ -297,14 +314,14 @@ export default function AgentSidebar({
         >
           <HelpCircle size={15} />
         </button>
-        <Link
-          to="/settings"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-wash hover:text-ink"
+        <NavLink
+          to="/settings" onClick={onNavigate}
+          className={({isActive})=>"flex h-9 w-9 items-center justify-center rounded-lg transition "+(isActive?"bg-selection text-selection-fg":"text-muted hover:bg-wash hover:text-ink")}
           aria-label="设置"
           title="设置"
         >
           <Settings size={15} />
-        </Link>
+        </NavLink>
       </div>
     </aside>
   );

@@ -34,7 +34,7 @@ def test_left_rail_transitions_its_own_column_width():
     # 首帧 initial={false} 直接落在当前宽度，避免重新挂载时从旧值补一遍。
     assert "motion.div" in shell
     assert "initial={false}" in shell
-    assert "animate={{ width: leftW }}" in shell
+    assert "{width:leftW,x:0}" in shell
     assert "transition={reduce ? { duration: 0 } : { duration: DUR.page, ease: EASE }}" in shell
     assert "shell-col" in shell
     css = read("web/src/theme.css")

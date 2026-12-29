@@ -65,7 +65,7 @@ def test_saved_list_keeps_undo_after_the_last_row_leaves():
 
 def test_brackets_toggle_the_rails_and_escape_closes():
     shell = read("web/src/layout/Shell.tsx")
-    assert '"[": shell.toggleLeft' in shell and '"]": shell.toggleRight' in shell
+    assert '"[": toggleLeft' in shell and '"]": shell.toggleRight' in shell
     assert 'useHotkeys("global"' in shell
     assert 'pushScope("dialog")' in shell and 'popScope("dialog")' in shell
     assert "shell.rightOpen" in shell and "setRightOpen(false)" in shell

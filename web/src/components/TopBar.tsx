@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import { Moon, RefreshCw, Settings, Sun, PanelLeftOpen } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { getJSON, type Health, type RunState } from "../api";
 import { DEMO } from "../demo";
@@ -15,9 +15,10 @@ interface Props {
   onRefresh: () => void;
   /** 「重试失败」要把平台列表递回去 */
   onRetry: (platforms: string[]) => void;
+  mobileSidebar?:boolean;sidebarOpen?:boolean;onSidebar?:()=>void;
 }
 
-export default function TopBar({ health, progress, onRefresh, onRetry }: Props) {
+export default function TopBar({ health, progress, onRefresh, onRetry,mobileSidebar,sidebarOpen,onSidebar }: Props) {
   const pathname = useLocation().pathname;
   const activePill = pathname === "/" ? "/" : ["/following", "/agent", "/collect"].find(path =>
     pathname === path || pathname.startsWith(path + "/")) ?? null;
@@ -72,7 +73,11 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
     >
       {/* 通栏：品牌贴左缘、操作贴右缘，和下面两栏同一条边线对齐 */}
       <div className="relative flex h-14 w-full items-center gap-1 px-2 max-[359px]:h-auto max-[359px]:flex-wrap max-[359px]:py-1 sm:gap-4 sm:px-6">
-        <NavLink to="/" className="flex items-baseline gap-2">
+        {mobileSidebar?<button type="button" onClick={onSidebar} aria-label="打开 Agent 工作台"
+          aria-expanded={sidebarOpen} aria-controls="onefeed-left-workbench"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-wash text-ink transition hover:bg-selection focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+          <PanelLeftOpen size={16}/>
+        </button>:<NavLink to="/" className="flex items-baseline gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-solid text-[13px] font-semibold text-solid-fg">
             O
           </span>
@@ -80,7 +85,7 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           <span className="hidden text-[11px] uppercase tracking-[0.16em] text-fade xl:inline">
             feed · {health?.plugins ?? 0} sources
           </span>
-        </NavLink>
+        </NavLink>}
         {/* 四个核心区域；设置是全局工具，而不是第五个内容入口。 */}
         <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap max-[359px]:order-3 max-[359px]:basis-full"><PillRail value={activePill} className="of-segmented w-fit">
           {[
