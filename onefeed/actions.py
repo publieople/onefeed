@@ -126,6 +126,11 @@ class Ctx:
     runner: Any = None
     exports_dir: Path | None = None
     refresh_timeout: float = 75.0
+    user_message: str = ""
+    web_urls: set[str] = field(default_factory=set)
+    candidate_ids: set[str] = field(default_factory=set)
+    route_matches: dict[str, dict[str, Any]] = field(default_factory=dict)
+    web_searches: int = 0
 
     def send(self, kind: str, name: str, payload: dict[str, Any], undo_token: str = "") -> None:
         if self.emit is not None:
@@ -326,6 +331,97 @@ def act_refresh_source(ctx: Ctx, source_id: str = "") -> dict[str, Any]:
         return rss.refresh(ctx.store, source_id)
     except rss.RSSError as exc:
         raise ActionError(str(exc)) from None
+
+
+# Native web discovery: candidate IDs and official matches are scoped to this run.
+def _discovery_call(fn, *args):
+    from . import discovery
+    try:
+        return fn(*args)
+    except (discovery.DiscoveryError, ValueError) as exc:
+        raise ActionError(str(exc)) from None
+
+
+def _known_web_url(ctx, url):
+    from . import discovery
+    normalized = _discovery_call(discovery.public_url, url)
+    if normalized not in ctx.web_urls and str(url) not in ctx.user_message:
+        raise ActionError("网页地址必须来自用户当前请求或本轮联网搜索结果")
+    return normalized
+
+
+def _remember_candidates(ctx, result):
+    for candidate in result.get("candidates") or []:
+        if candidate.get("id"): ctx.candidate_ids.add(candidate["id"])
+    if result.get("candidates"):
+        ctx.send("discovery", "feed_candidates", {"candidates": result["candidates"]})
+        # Keep configured private origin/port out of model tool results.
+        sanitized=[]
+        for row in result["candidates"]:
+            r=dict(row)
+            if row.get("private_allowed"):
+                r["url"]="[用户授权的自建 RSSHub 实例]"+str(row.get("evidence",{}).get("path") or "")
+            sanitized.append(r)
+        return {**result,"candidates":sanitized}
+    return result
+
+
+@action("web_search", L0, "联网搜索公开主题（配置的 SearXNG）；不传私人订阅地址或凭据。",
+        {"query": _p("str", "公开主题、平台/博主名称等关键词，不含 URL/私人数据")})
+def act_web_search(ctx: Ctx, query: str = "") -> dict:
+    from . import discovery
+    if ctx.web_searches >= 2: raise ActionError("本轮联网搜索次数已用完")
+    if "[已隐藏" in ctx.user_message or discovery._SECRET.search(ctx.user_message) or discovery._PRIVATE_NAME.search(ctx.user_message):
+        raise ActionError("当前请求含可能敏感的信息，不能转交搜索提供商；请单独提供公开关键词")
+    approved_terms = {"rss","rsshub","feed","atom","json","blog","official","官方","订阅","博客","用户","博主","主页","网站","bilibili","b站","github","youtube","twitter","知乎","zhihu"}
+    user_text = ctx.user_message.lower()
+    # Searches use public words from the user's instruction, with common fixed search terms.
+    words = str(query).lower().split()
+    if not words or any(w not in approved_terms and w not in user_text for w in words):
+        raise ActionError("联网搜索词必须来自用户当前给出的公开名称/主题；不能将页面内容转发给搜索服务")
+    ctx.web_searches += 1
+    result = _discovery_call(discovery.web_search, query)
+    ctx.web_urls.update(r["url"] for r in result.get("results", []))
+    if result.get("results"): ctx.send("discovery", "web_results", {"results": result["results"], "provider": result["provider"]})
+    return result
+
+
+@action("discover_feed", L0, "检查公开网页并验证 RSS/Atom/JSON Feed。",
+        {"url": _p("str", "用户或本轮公开搜索提供的完整网页 URL")})
+def act_discover_feed(ctx: Ctx, url: str = "") -> dict:
+    from . import discovery
+    url = _known_web_url(ctx, url)
+    return _remember_candidates(ctx, _discovery_call(discovery.discover_feed, url))
+
+
+@action("rsshub_routes", L0, "查询 RSSHub 官方路由目录及参数；可选公开主页 URL 以自动匹配。",
+        {"query": _p("str", "平台、网站、内容用途的公开关键词"),"url": _p("str", "公开主页 URL，可空")})
+def act_rsshub_routes(ctx: Ctx, query: str = "", url: str = "") -> dict:
+    from . import discovery
+    url = _known_web_url(ctx, url) if url else ""
+    result = _discovery_call(discovery.routes_lookup, query, url)
+    ctx.route_matches.update({r["id"]:r for r in result["routes"]})
+    ctx.send("discovery", "route_results", {"routes":result["routes"],"source":result["source"],"version":result["version"]})
+    return result
+
+
+@action("verify_rsshub", L0, "验证本轮查到的官方 RSSHub 路由；缺参数时要求用户提供准确公开 ID。",
+        {"route_id": _p("str", "rsshub_routes 返回的 id"), "parameters": _p("object", "仅填用户原文明确给出的参数")})
+def act_verify_rsshub(ctx: Ctx, route_id: str = "", parameters=None) -> dict:
+    from . import discovery
+    if route_id not in ctx.route_matches: raise ActionError("请先查询官方 RSSHub 路由目录")
+    result = _discovery_call(discovery.verify_route, ctx.route_matches[route_id], parameters, ctx.user_message)
+    return _remember_candidates(ctx, result)
+
+
+@action("add_subscription", L3, "添加本轮已验证的订阅源（不会再次联网刷新）",
+        {"candidate_id": _p("str", "discover_feed/verify_rsshub 返回的候选 id"),"group_name": _p("str", "可选分组")})
+def act_add_subscription(ctx: Ctx, candidate_id: str = "", group_name: str = "") -> dict:
+    from . import discovery
+    if candidate_id not in ctx.candidate_ids: raise ActionError("这个候选不是本轮已验证的订阅")
+    result = _discovery_call(discovery.add_candidate, ctx.store, candidate_id, group_name)
+    ctx.send("action", "add_subscription", result)
+    return result
 
 
 # ---------------------------------------------------------------- L1 纯 UI

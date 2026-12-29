@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Rss, Plus, RefreshCw, FileUp, Download, Pencil, Trash2, Sparkles } from "lucide-react";
 import { getJSON, postJSON, putJSON } from "../api";
+import SubscriptionDiscovery from "../components/SubscriptionDiscovery";
 import { useAgentActions } from "../agent/AgentProvider";
 import type { OutletCtx } from "../App";
 
@@ -15,6 +16,7 @@ const primary = "inline-flex items-center justify-center gap-1.5 rounded-full bg
 export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
   const [sources, setSources] = useState<Source[]>([]);
   const [draft, setDraft] = useState<Draft>(fresh);
+  const newDraft = async()=>{let d=fresh();try{const c=await getJSON<{rsshub_url:string}>("/api/rss/discovery/settings");d={...d,hub:c.rsshub_url};}catch{}setDraft(d);setEdit(null);setForm(true);};
   const [edit, setEdit] = useState<string | null>(null);
   const [form, setForm] = useState(false);
   const [busy, setBusy] = useState("");
@@ -23,7 +25,7 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
   const [preview, setPreview] = useState<Preview[] | null>(null);
   const agent = useAgentActions();
   const load = async () => { const r = await getJSON<{sources: Source[]}>("/api/rss/sources"); setSources(r.sources); };
-  useEffect(() => { void load().catch(e => setNotice(String(e))); }, []);
+  useEffect(() => { void load().catch(e => setNotice(String(e))); const refresh=()=>void load().catch(()=>{});window.addEventListener("onefeed:rss-sources-updated",refresh);return()=>window.removeEventListener("onefeed:rss-sources-updated",refresh); }, []);
   const perform = async (key: string, task: () => Promise<void>) => {
     setBusy(key); setNotice("");
     try { await task(); await load(); ctx.bump(); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); }
@@ -58,7 +60,7 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
           }); event.target.value = "";
         }}/></label>
         <a href="/api/rss/opml/export" className={button}><Download size={15}/> 导出 OPML</a>
-        <button className={primary} onClick={() => { setDraft(fresh()); setEdit(null); setForm(true); }}><Plus size={16}/> 添加订阅</button>
+        <button className={primary} onClick={() => void newDraft()}><Plus size={16}/> 添加订阅</button>
       </div>
     </header>
     <section className="mb-6 rounded-2xl border border-line bg-wash/40 p-4">
@@ -71,6 +73,7 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
         </div>
       </div>
     </section>
+    <SubscriptionDiscovery onAdded={()=>{void load();ctx.bump();}}/>
     {notice && <p role="status" className="mb-4 rounded-xl border border-line p-3 text-sm text-ink">{notice}</p>}
     {preview !== null && <section className="mb-6 rounded-2xl border border-line p-4">
       <h2 className="font-semibold text-ink">导入预览 · {preview.filter(s=>!s.existing).length} 个新订阅</h2>

@@ -374,7 +374,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // 后台线程的 UI 动作不能劫持前台：它只是没人看的时候继续把活干完
       if (key !== activeKeyRef.current) return;
       const payload = (event.data?.payload ?? {}) as Record<string, unknown>;
-      if (event.name === "ui_filter") {
+      if (event.name === "add_subscription") {
+        window.dispatchEvent(new CustomEvent("onefeed:rss-sources-updated"));
+      } else if (event.name === "ui_filter") {
         const detail = {
           platforms: Array.isArray(payload.platforms) ? payload.platforms.map(String) : [],
           sourceId: typeof payload.source_id === "string" ? payload.source_id : "",

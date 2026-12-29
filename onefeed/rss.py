@@ -95,7 +95,8 @@ def _safe_ips(host: str, port: int, private: bool = False):
     return addresses
 
 
-def fetch(url: str, etag: str = "", modified: str = "", private: bool = False):
+def fetch(url: str, etag: str = "", modified: str = "", private: bool = False, *,
+          max_bytes: int = MAX_BYTES, meta: bool = False, redirect: bool = True, accept: str = "", redirect_guard=None):
     """Pin socket to checked IP; TLS still verifies requested hostname. No redirect to private."""
     deadline = time.monotonic() + 15
     initial = normalized_url(url)
@@ -122,7 +123,7 @@ def fetch(url: str, etag: str = "", modified: str = "", private: bool = False):
                     sock.close()
             raise OSError("连接失败") from last
         conn._create_connection = connect_pinned
-        headers = {"User-Agent": "OneFeed/0.4 RSS", "Accept": "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json", "Accept-Encoding": "identity"}
+        headers = {"User-Agent": "OneFeed/0.4 RSS", "Accept": accept or "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json", "Accept-Encoding": "identity"}
         if hop == 0:
             if etag and "\r" not in etag and "\n" not in etag: headers["If-None-Match"] = etag
             if modified and "\r" not in modified and "\n" not in modified: headers["If-Modified-Since"] = modified
@@ -130,27 +131,31 @@ def fetch(url: str, etag: str = "", modified: str = "", private: bool = False):
             conn.request("GET", p.path + ("?" + p.query if p.query else ""), headers=headers)
             response = conn.getresponse()
             if response.status in (301,302,303,307,308):
+                if not redirect: raise RSSError("此服务不允许重定向")
                 location = response.getheader("Location")
                 if not location: raise RSSError("重定向无目标")
                 target = normalized_url(urljoin(current, location))
+                if redirect_guard is not None: target = redirect_guard(target)
                 if p.scheme == "https" and urlsplit(target).scheme != "https":
                     raise RSSError("禁止 HTTPS 降级重定向")
                 current = target
                 continue
             if response.status == 304:
-                return None, etag, modified
+                result = (None, etag, modified)
+                return (*result, current, response.getheader("Content-Type", "")) if meta else result
             if response.status != 200:
                 raise RSSError(f"HTTP {response.status}")
             if response.getheader("Content-Encoding", "identity").lower() not in ("identity", ""):
                 raise RSSError("不支持压缩响应")
             data = bytearray()
-            while len(data) <= MAX_BYTES:
+            while len(data) <= max_bytes:
                 if time.monotonic() > deadline: raise RSSError("请求超时")
-                chunk = response.read1(min(65536, MAX_BYTES+1-len(data)))
+                chunk = response.read1(min(65536, max_bytes+1-len(data)))
                 if not chunk: break
                 data.extend(chunk)
-            if len(data) > MAX_BYTES: raise RSSError("响应超过大小限制")
-            return bytes(data), (response.getheader("ETag") or "")[:512], (response.getheader("Last-Modified") or "")[:128]
+            if len(data) > max_bytes: raise RSSError("响应超过大小限制")
+            result = (bytes(data), (response.getheader("ETag") or "")[:512], (response.getheader("Last-Modified") or "")[:128])
+            return (*result, current, response.getheader("Content-Type", "")) if meta else result
         except (OSError, http.client.HTTPException, UnicodeError, ValueError) as exc:
             if isinstance(exc, RSSError): raise
             raise RSSError("订阅网络请求失败") from None

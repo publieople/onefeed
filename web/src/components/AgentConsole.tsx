@@ -71,6 +71,7 @@ export default function AgentConsole({
       event.kind === "step" ||
       event.kind === "action" ||
       event.kind === "need_confirm" ||
+      event.kind === "discovery" ||
       event.kind === "need_answer" ||
       event.kind === "error",
   );
@@ -126,6 +127,8 @@ export default function AgentConsole({
             onAnswer={onAnswer}
             readonly={readonly}
           />
+        ) : event.kind === "discovery" ? (
+          <DiscoveryRow key={event.seq} event={event}/>
         ) : event.kind === "error" ? (
           <div key={event.seq} className="fade-in text-[11.5px] leading-snug text-[color:var(--warn,#b4432b)]">
             这轮没跑完：{String(event.data.message ?? "").slice(0, 120)}
@@ -211,7 +214,26 @@ function PullRow({ event }: { event: AgentEvent }) {
   );
 }
 
+export function DiscoveryRow({event}:{event:AgentEvent}) {
+ const d=event.data;
+ const safeLink=(url:unknown)=>typeof url==="string" && /^https?:\/\//i.test(url) ? url : null;
+ const link=(url:unknown,label:string)=>safeLink(url)?<a href={String(url)} target="_blank" rel="noreferrer" className="break-all text-ink underline">{label}</a>:null;
+ const candidates=Array.isArray(d.candidates)?d.candidates:[];
+ const results=Array.isArray(d.results)?d.results:[];
+ const routes=Array.isArray(d.routes)?d.routes:[];
+ return <div className="rounded-lg border border-line bg-paper p-2 text-[11.5px] text-muted">
+   <span className="font-medium text-ink">{candidates.length?"已验证订阅":results.length?(d.provider==="offline-demo"?"网页搜索离线样例":"网页搜索证据"):(d.version==="offline-demo"?"RSSHub 离线目录样例":"RSSHub 官方路线")}</span>
+   {candidates.slice(0,5).map((r:any)=><div key={r.id} className="mt-1.5 border-t border-line pt-1.5">
+      <p className="text-ink">{r.title} · {r.demo?"离线模拟":"已验证"} {r.count} 条</p>{link(r.url,String(r.url))}
+      <p>{r.kind==="rsshub"?"官方 RSSHub 路由":"原生 Feed"} · {link(r.evidence?.catalog||r.evidence?.page,"验证证据")}</p>
+   </div>)}
+   {results.slice(0,6).map((r:any,i:number)=><p key={i} className="mt-1.5">{link(r.url,String(r.title||r.url))}</p>)}
+   {routes.slice(0,5).map((r:any)=><p key={r.id} className="mt-1.5 break-all">{r.platform} · {r.name} · {r.derived_path||r.template}</p>)}
+   {routes.length>0&&<p className="mt-1.5">{link(d.source,"RSSHub 官方目录")}</p>}
+ </div>;
+}
 function actionText(event: AgentEvent): string {
+  if(event.name === "add_subscription") return "已添加订阅："+String(event.data.title||"");
   const label = ACTION_LABELS[event.name] ?? event.name;
   const payload = (event.data?.payload ?? {}) as Record<string, unknown>;
   if (event.name === "ui_filter") {
@@ -357,7 +379,7 @@ function ConfirmRow({
       <div className="flex items-start gap-1.5 text-[11.5px]">
         <ShieldAlert size={13} className="mt-[1px] shrink-0" />
         <span className="min-w-0">
-          <span className="block text-ink">{String(event.data.summary ?? "这一步会动外部数据")}</span>
+          <span className="block break-all text-ink">{String(event.data.summary ?? "这一步会动外部数据")}</span>
           {event.data.risk ? <span className="mt-0.5 block text-fade">{String(event.data.risk)}</span> : null}
         </span>
       </div>

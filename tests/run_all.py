@@ -25,6 +25,7 @@ OFFLINE_SKIP = {"test_store_real.py", "test_e2e_feed.py"}
 ORDER = [
     "test_store.py",
     "test_rss.py",
+    "test_discovery.py",
     "test_store_real.py",
     "test_api.py",
     "test_settings.py",

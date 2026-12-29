@@ -1108,6 +1108,62 @@ def _rss_call(fn, *args):
         raise HTTPException(status_code=400, detail={"code": "rss_error", "message": str(exc)}) from None
 
 
+# Public discovery: no account credentials or automatic subscription.
+def _discover_call(fn,*args):
+    from . import discovery
+    try: return fn(*args)
+    except (discovery.DiscoveryError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail={"code":"discovery_error","message":str(exc)}) from None
+
+
+_DISCOVERY_SETTINGS = ("web_search_url","web_search_private","rsshub_url","rsshub_private")
+@router.get("/rss/discovery/settings")
+def discovery_settings():
+    conf=settings_mod.load()
+    return {key:conf[key] for key in _DISCOVERY_SETTINGS}
+
+
+@router.put("/rss/discovery/settings")
+def set_discovery_settings(body: dict[str, Any] = Body(...)):
+    result=_discover_call(settings_mod.save,{k:v for k,v in body.items() if k in _DISCOVERY_SETTINGS})
+    return {k:result[k] for k in _DISCOVERY_SETTINGS}
+
+
+@router.post("/rss/discover")
+def discover_public_feed(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.discover_feed,str(body.get("url") or ""))
+
+
+@router.post("/rss/discovery/search")
+def discovery_search(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.web_search,str(body.get("query") or ""))
+
+
+@router.post("/rss/discovery/routes")
+def discovery_routes(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.routes_lookup,str(body.get("query") or ""),str(body.get("url") or ""))
+
+
+@router.post("/rss/discovery/verify")
+def discovery_verify(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    result=_discover_call(discovery.routes_lookup,str(body.get("query") or ""),str(body.get("url") or ""))
+    route=next((r for r in result["routes"] if r["id"]==body.get("route_id")),None)
+    if route is None: raise HTTPException(status_code=400,detail={"message":"未找到匹配的官方路由"})
+    return _discover_call(discovery.verify_route,route)
+
+
+@router.post("/rss/discovery/add")
+def discovery_add(request: Request, body: dict[str, Any] = Body(...)):
+    from . import discovery
+    if body.get("confirm") is not True:
+        raise HTTPException(status_code=400,detail={"message":"请确认添加已验证订阅"})
+    return _discover_call(discovery.add_candidate,_store(request),str(body.get("candidate_id") or ""),str(body.get("group_name") or ""))
+
+
 @router.get("/rss/sources")
 def rss_sources(request: Request, metadata_only: bool = False) -> dict:
     return {"sources": rss.list_sources(_store(request), public=metadata_only)}

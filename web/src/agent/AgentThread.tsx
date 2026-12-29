@@ -1,7 +1,7 @@
 import { ChevronDown, ListChecks, Loader2, Sparkles, Square, Star } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import type { AgentEvent, FeedItem } from "../api";
-import AgentConsole from "../components/AgentConsole";
+import AgentConsole, { DiscoveryRow } from "../components/AgentConsole";
 import { platform } from "../platform";
 import { scrollInstant } from "../motion/useSmoothWheelScroll";
 import { HINTS, useAgentActions, useAgentSession } from "./AgentProvider";
@@ -100,7 +100,7 @@ export default function AgentThread({ padding = "px-4 py-4" }: { padding?: strin
               </div>
             ) : null}
 
-            {turn.data ? (
+            {turn.data && !turn.trace?.some(e=>e.kind==="discovery") ? (
               <div className="flex flex-wrap items-center gap-2 pl-8">
                 <button
                   onClick={() => applyFilter(turn.data!)}
@@ -125,6 +125,11 @@ export default function AgentThread({ padding = "px-4 py-4" }: { padding?: strin
                 ))}
               </div>
             ) : null}
+
+            {turn.trace?.some(e=>e.kind==="discovery") ? <div className="space-y-1.5 pl-8">
+              {turn.trace.filter(e=>e.kind==="discovery").map(e=><DiscoveryRow key={e.seq} event={e}/>)}
+              {turn.trace.some(e=>e.kind==="action"&&e.name==="add_subscription")&&<a className="inline-block rounded-full border border-line px-3 py-1.5 text-xs text-ink" href="/sources">查看订阅</a>}
+            </div> : null}
 
             {turn.trace?.length ? (
               <div className="pl-8">
@@ -215,6 +220,7 @@ function TraceDisclosure({
       event.kind === "step" ||
       event.kind === "action" ||
       event.kind === "need_confirm" ||
+      event.kind === "discovery" ||
       event.kind === "need_answer" ||
       event.kind === "error",
   ).length;
