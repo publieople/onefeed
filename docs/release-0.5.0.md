@@ -32,3 +32,4 @@
 - Inno Setup 编译安装器成功（51.3 MiB），SHA256: `7fcee38e075138609ac44d04d11867915eb5c4e83f70dcdef1f511eeaa583ad9`。仅编译安装器；未在用户系统实际安装、升级或卸载。
 - 正式 release、tag、远程推送及 CI 发布尚未执行。
 - 全局主题切换恢复及全站交互连续性改动已在后续开发树完成，旧候选包不包含这些最新改动；正式发布前必须按最新源码重打并验证 Windows 安装器与便携包。详见 [交互验收](../specs/021-interaction-motion/verification.md)。
+- 后续切页横向视差、跨页真实共享 Agent 输入条及页面滚动恢复亦已完成；以最新开发提交为发布候选源码。[浏览器验收](../specs/022-parallax-shared-composer/verification.md) 包含帧级实测与实际录屏。

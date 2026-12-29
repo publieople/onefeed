@@ -76,3 +76,9 @@
 - [source-confirm](images/2026-12-29-motion-source-confirm.webp)
 - [task-created](images/2026-12-29-motion-task-created.webp)
 - [discovery-result](images/2026-12-29-motion-discovery-result.webp)
+
+## 横向分层与共享输入对象
+
+参考项目自己的 [视差词条](https://publieople.github.io/design-museum/entry/parallax/) 与 [视图过渡词条](https://publieople.github.io/design-museum/entry/view-transitions/)；这里采用**切页驱动**的视差，而不是滚动驱动。主导航按顺序确定方向；标题 16px/260ms、控件 26px/300ms、正文 42px/360ms，移动端 55% 并受实际边界约束。不要锁住用户点击，不在整个主容器上加 transform，不留下屏宽溢出。原有详情共享媒体优先。
+
+信息流、关注、收藏和 Agent 的输入条是同一份真实 DOM、同一输入和会话状态：页面/抽屉/右栏只保留布局插槽；独立 composer 通过实际 x/y/width/height 按帧补间移动、缩放和展开，快速切换从当前几何连续接续。不依赖截图叠层，不重发请求，减动态直接定位。详见 [专项验收](../specs/022-parallax-shared-composer/verification.md)。

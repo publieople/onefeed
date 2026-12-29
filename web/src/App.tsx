@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ShortcutHelp from "./components/ShortcutHelp";
@@ -24,7 +24,10 @@ import AgentSurface from "./agent/AgentSurface";
 import { getJSON, postJSON, type Health, type RunState, type SettingsResponse, type Summary } from "./api";
 import { DEMO } from "./demo";
 import ScrollTop from "./components/ScrollTop";
-import { DUR, EASE, pageVariants } from "./motion";
+import { DUR, EASE } from "./motion";
+import RouteMotion from "./motion/RouteMotion";
+import { useRouteScroll } from "./motion/useRouteScroll";
+import { routeDirection } from "./motion/tokens";
 import { useSmoothWheelScroll } from "./motion/useSmoothWheelScroll";
 
 /** 一条浮出来的提示；带 action 时右侧多一个按钮（撤销这类） */
@@ -155,18 +158,14 @@ export default function App() {
   const reduce = useReducedMotion();
   // 走 View Transition 的那一次跳转不播进场动画：新页要立刻以最终样子进快照
   const instant = Boolean((location.state as { vt?: boolean } | null)?.vt);
-  // 从首页进详情/市场算「往里走」，回到首页算「往回走」，切页方向跟着走
-  const depth = (p: string) => (p === "/" ? 0 : 1);
   const prevPath = useRef(location.pathname);
-  const dir: 1 | -1 = depth(location.pathname) >= depth(prevPath.current) ? 1 : -1;
+  // 只按顶栏页面顺序决定行进方向。查询/筛选不是切页，首次直接打开也不飞入。
+  const dir = useMemo(() => routeDirection(prevPath.current, location.pathname), [location.pathname]);
   useEffect(() => {
     prevPath.current = location.pathname;
-    // 共享元素变形那次跳转自己决定落点：进详情已经滚到顶，返回要滚回原卡片。
-    // 这里再 scrollTo(0) 会把返回的位置冲掉（effect 在绘制后才跑）。
-    if ((location.state as { vt?: boolean } | null)?.vt) return;
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [location.pathname, location.state]);
-  const page = pageVariants(dir);
+  }, [location.pathname]);
+  useRouteScroll(location);
+
 
   const reloadSettings = useCallback(async () => {
     try {
@@ -463,14 +462,8 @@ export default function App() {
         onRetry={refreshPlatforms}
         onHelp={() => setHelp(true)}
       >
-        {/* 走 View Transition 时新页已经以最终样子进了快照，这里不能再播进场动画 */}
-        <motion.div
-          key={location.pathname}
-          className="page-shell"
-          initial={instant || reduce ? false : page.initial}
-          animate={page.animate}
-          transition={{ duration: instant || reduce ? 0 : DUR.page, ease: EASE }}
-        >
+        {/* 进场放在 Suspense 内：真正页面就位后才播放，避免骨架先滑走。 */}
+        <div className="page-shell">
           <Suspense
             fallback={
               <div className="pt-10">
@@ -479,6 +472,7 @@ export default function App() {
               </div>
             }
           >
+            <RouteMotion key={location.pathname} path={location.pathname} direction={instant || reduce ? 0 : dir}>
             <Routes location={location}>
               <Route path="/" element={<FeedPage ctx={ctx} />} />
               <Route path="/workbench" element={<LegacyWorkbench />} />
@@ -493,8 +487,9 @@ export default function App() {
               <Route path="/agent/:threadId" element={<AgentPage ctx={ctx} />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </RouteMotion>
           </Suspense>
-        </motion.div>
+        </div>
       </Shell>
       </RailSlotProvider>
       {/* 三形态的落点：唤起器 / 底部抽屉（右栏槽位在 Shell 里） */}

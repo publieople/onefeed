@@ -1,5 +1,5 @@
 import { Sparkles, X } from "lucide-react";
-import AgentComposer from "./AgentComposer";
+
 import AgentHistory from "./AgentHistory";
 import AgentThread from "./AgentThread";
 import { useAgentActions, useAgentSession, useAgentSurface } from "./AgentProvider";
@@ -37,7 +37,7 @@ export function AgentRailBody() {
       <AgentHistory dense />
       <AgentThread padding="px-3.5 py-3" />
       <div className="shrink-0 border-t border-line p-3">
-        <AgentComposer />
+        <div data-agent-composer-slot="rail" className="h-11 w-full" aria-hidden/>
       </div>
     </>
   );

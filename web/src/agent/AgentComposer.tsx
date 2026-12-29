@@ -8,7 +8,7 @@ import { HINTS, useAgentActions, useAgentSession, useAgentSurface } from "./Agen
  * 输入条：全站唯一一个能对 Agent 说话的地方。
  * 点它才展开（不是聚焦就弹），发送键在忙时原地变成停止键。
  */
-export default function AgentComposer({ wide = false }: { wide?: boolean }) {
+export default function AgentComposer({ launcher = false, onLaunch }: { launcher?: boolean; onLaunch?: ()=>void }) {
   const { busy, stopping, turns } = useAgentSession();
   const { hintIndex, draft } = useAgentSurface();
   const { ask, stop, setDraft, inputRef } = useAgentActions();
@@ -25,8 +25,8 @@ export default function AgentComposer({ wide = false }: { wide?: boolean }) {
       animate={{ scale: focused ? 1.012 : 1, y: focused ? -1 : 0 }}
       transition={SPRING_SOFT}
       className={
-        "flex items-center gap-2 rounded-full border bg-paper/95 px-3 transition-[border-color,box-shadow] duration-200 " +
-        (wide ? "h-12 " : "h-11 ") +
+        "flex w-full items-center gap-2 rounded-full border bg-paper/95 px-3 transition-[border-color,box-shadow] duration-200 " +
+        "h-full " +
         (focused
           ? "border-ink/35 shadow-card"
           : "border-line shadow-card")
@@ -44,11 +44,13 @@ export default function AgentComposer({ wide = false }: { wide?: boolean }) {
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={() => setFocused(true)}
+        onClick={() => { if(launcher)onLaunch?.(); }}
         onBlur={() => setFocused(false)}
         aria-label="向 OneFeed 提问"
         placeholder={"问 OneFeed：" + HINTS[hintIndex]}
         className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fade"
       />
+      {launcher && !draft && <kbd title="问 OneFeed（/ 或 Ctrl+K）" className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] text-fade md:block">/</kbd>}
       {last ? (
         <button
           type="button"

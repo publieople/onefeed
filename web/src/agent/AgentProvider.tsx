@@ -215,6 +215,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   const onItemPage = location.pathname.startsWith("/item/");
   const onAgentPage = location.pathname === "/agent" || location.pathname.startsWith("/agent/");
+  const onAgentPageRef=useRef(onAgentPage);onAgentPageRef.current=onAgentPage;
 
   /* 会话：每条线程一份状态。
      以前只有一份 turns/busy/live，切走之后旧轮的事件会写进新会话，停止也只能停眼前这条。
@@ -556,7 +557,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       const current = sessionsRef.current[key];
       if (!said || current?.busy) return;
       setDraft("");
-      setOpen(true);
+      if(!onAgentPageRef.current)setOpen(true);
       clearStopTimer(key);
       patchSession(key, (s) => ({
         ...s,
@@ -696,7 +697,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       if (sessionsRef.current[thread.id]) {
         setThread(thread.id);
         setHistoryOpen(false);
-        setOpen(true);
+        if(!onAgentPageRef.current)setOpen(true);
         return;
       }
       const token = ++resumeToken.current;
@@ -765,7 +766,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
         setThread(thread.id);
         setHistoryOpen(false);
-        setOpen(true);
+        if(!onAgentPageRef.current)setOpen(true);
       } catch {
         say("这段对话没读到，稍后再试。");
       }
@@ -779,7 +780,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     patchSession(id, () => blankSession(id));
     setThread(id);
     setHistoryOpen(false);
-    setOpen(true);
+    if(!onAgentPageRef.current)setOpen(true);
     inputRef.current?.focus();
   }, [patchSession, setThread]);
 
@@ -864,76 +865,39 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setOpen(false);
       return;
     }
-    // 详情页：右栏是常驻槽位的一部分（窄屏才是抽屉），收起只是把 tab 还给栏位，
-    // 不做缩回唤起器的转场 —— 那里没有唤起器可缩。右栏/抽屉各自负责退场。
-    if (onItemPage) {
-      setOpen(false);
-      return;
-    }
-    // 收起方向：抽屉缩回唤起器。唤起器是收起之后才挂上的，新快照里没有它，
-    // 所以代位盒子要挂在 apply 里 —— 那样它只进新快照，正好当终点。
-    // 到这里的只可能是「抽屉」形态：详情页右栏在上面的分支已经 return 了
-    const ghost = createGhost({ agent: "pill" });
-    runNav(
-      "back",
-      () => {
-        ghost.mount();
-        setOpen(false);
-      },
-      { after: () => ghost.remove() },
-    );
-  }, [open, onItemPage]);
+    setOpen(false);
+  }, [open]);
 
   const openWith = useCallback(
     (prefill?: string) => {
       if (typeof prefill === "string") setDraft(prefill);
-      if (open) {
-        window.setTimeout(() => inputRef.current?.focus(), 30);
-        return;
-      }
-      // 详情页：右栏从右缘长出来（Shell 的宽度补间 / 抽屉滑入），不该拿主页底栏的
-      // 胶囊当起点 —— 那会演成「底栏滑到右边」。这里直接开，转场交给栏位自己。
-      if (onItemPage) {
-        setOpen(true);
-        window.setTimeout(() => inputRef.current?.focus(), 30);
-        return;
-      }
-      // 打开方向：唤起器还在旧快照里但没有名字，给它挂个代位盒子，抽屉就从它的位置长出来。
-      const ghost = createGhost({ agent: "pill" });
-      ghost.mount();
-      runNav(
-        "tab",
-        () => {
-          // 同上：这个盒子只属于旧快照（唤起器的位置），apply 一开始就摘，别带进新快照
-          ghost.remove();
-          setOpen(true);
-        },
-        { after: () => ghost.remove() },
-      );
+      if(!onAgentPage)setOpen(true);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     },
-    [open, onItemPage],
+    [onAgentPage],
   );
+  // Full page uses the same composer and session, not a hidden modal scope.
+  useEffect(()=>{if(onAgentPage)setOpen(false);},[onAgentPage]);
 
   const setFocus = useCallback((next: AgentFocus | null) => setFocusState(next), []);
 
   /* 全站快捷键 / 唤起事件：面板打开时 Esc 收起 */
   useEffect(() => {
     const onAsk = () => {
-      setOpen(true);
+      if(!onAgentPage)setOpen(true);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     };
     window.addEventListener("onefeed:ask", onAsk);
     return () => window.removeEventListener("onefeed:ask", onAsk);
-  }, []);
+  }, [onAgentPage]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || onAgentPage) return;
     pushScope("dialog");
     return () => popScope("dialog");
-  }, [open]);
+  }, [open,onAgentPage]);
 
-  useHotkeys("dialog", { escape: close }, open);
+  useHotkeys("dialog", { escape: close }, open&&!onAgentPage);
 
   /* 卸载时别把 SSE 和停止兜底定时器留在后台（每线程各一条） */
   useEffect(

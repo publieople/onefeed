@@ -3,7 +3,7 @@ import { useEffect,lazy,Suspense,useState } from "react";
 import { Link, useNavigate, useParams,useSearchParams } from "react-router-dom";
 import type { AgentThread as AgentThreadMeta } from "../api";
 import { useAgentActions, useAgentHistory, useAgentSession } from "../agent/AgentProvider";
-import AgentComposer from "../agent/AgentComposer";
+
 import AgentThreadView from "../agent/AgentThread";
 import SectionTabs from "../components/SectionTabs";
 import ViewMotion from "../components/ui/ViewMotion";
@@ -91,7 +91,7 @@ export default function AgentPage({ctx}:{ctx:OutletCtx}) {
         <section className="flex min-w-0 h-[calc(100dvh-370px)] min-h-[330px] sm:h-[calc(100dvh-340px)] flex-col overflow-hidden of-panel">
           <div className="flex items-center gap-2 border-b border-line/70 px-5 py-3"><Sparkles size={14}/><span className="min-w-0 flex-1 truncate text-[13px] font-medium">{items.find(x=>x.id===threadId)?.title||"新的对话"}</span><span className="shrink-0 text-[11px] text-fade">{busy?"正在处理…":turns.length?turns.length+" 条消息":""}</span></div>
           <AgentThreadView padding="px-4 py-4" />
-          <div className="border-t border-line/70 bg-wash/25 p-4"><AgentComposer wide /></div>
+          <div className="border-t border-line/70 bg-wash/25 p-4"><div data-agent-composer-slot="page" className="h-12 w-full" aria-hidden/></div>
         </section>
       </div>
       </>}
