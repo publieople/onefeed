@@ -11,6 +11,11 @@ const ACTION_LABELS: Record<string, string> = {
   save_item: "收藏",
   mark_read: "标记",
   refresh_feed: "触发采集",
+  create_watch_task: "已创建关注任务",
+  manage_watch_task: "已更新关注任务",
+  remember_preference: "已保存记忆",
+  forget_preference: "已删除记忆",
+  draft_plugin: "已生成离线插件草稿",
   pull_feed: "去平台抓内容",
 };
 

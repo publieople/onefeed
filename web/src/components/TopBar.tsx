@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { LayoutGrid, Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import { Bell, LayoutGrid, Moon, RefreshCw, Settings, Sun } from "lucide-react";
 import { NavLink } from "react-router-dom";
-import type { Health, RunState } from "../api";
+import { getJSON, type Health, type RunState } from "../api";
+import { DEMO } from "../demo";
 import { applyTheme, currentTheme, runThemeTransition, type Theme } from "../theme";
 import CollectPill from "./CollectPill";
 import RefreshProgress from "./RefreshProgress";
@@ -37,6 +38,8 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
     setHint((n) => n + 1);
   };
 
+  const [unread,setUnread]=useState(0);
+  useEffect(()=>{if(DEMO)return;const refresh=()=>void getJSON<{unread:number}>("/api/watch/notifications?summary=true").then(r=>setUnread(r.unread)).catch(()=>{});refresh();const timer=window.setInterval(refresh,10000);window.addEventListener("onefeed:watch-notifications",refresh);return()=>{clearInterval(timer);window.removeEventListener("onefeed:watch-notifications",refresh);};},[]);
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   const flipTheme = () => {
@@ -66,18 +69,18 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
       className="sticky top-0 z-30 border-b border-line bg-paper"
     >
       {/* 通栏：品牌贴左缘、操作贴右缘，和下面两栏同一条边线对齐 */}
-      <div className="relative flex h-14 w-full items-center gap-4 px-4 sm:px-6">
+      <div className="relative flex h-14 w-full items-center gap-1 px-2 sm:gap-4 sm:px-6">
         <NavLink to="/" className="flex items-baseline gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-solid text-[13px] font-semibold text-solid-fg">
             O
           </span>
-          <span className="text-[17px] font-semibold tracking-tight">OneFeed</span>
+          <span className="hidden text-[17px] font-semibold tracking-tight sm:inline">OneFeed</span>
           <span className="hidden text-[11px] uppercase tracking-[0.16em] text-fade sm:inline">
             feed · {health?.plugins ?? 0} sources
           </span>
         </NavLink>
         {/* 三条内容通道：信息流是平台推荐，关注是「我关注的人」，收藏是我自己收的。 */}
-        <nav aria-label="内容视图" className="ml-1 flex items-center rounded-full border border-line bg-wash/40 p-0.5">
+        <nav aria-label="内容视图" className="ml-1 flex min-w-0 items-center overflow-x-auto whitespace-nowrap rounded-full border border-line bg-wash/40 p-0.5">
           <NavLink
             to="/"
             end
@@ -97,6 +100,7 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           >
             关注
           </NavLink>
+          <NavLink to="/workbench" className={({ isActive }) => "flex h-7 shrink-0 items-center rounded-full px-2.5 text-[12px] transition "+(isActive?"bg-paper text-ink shadow-sm":"text-muted hover:text-ink")}>工作台</NavLink>
           <NavLink to="/sources" className={({ isActive }) =>
             "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
               (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")}>订阅</NavLink>
@@ -112,7 +116,7 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
         </nav>
         {/* 右组是一排同规格的件：刷新（进度从它左边长出来）→ 采集情况 → 主题 / 市场 / 设置。
             采集那件以前是一行裸文本，宽度随字数跳，现在和图标按钮同高同位。 */}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <div className="relative flex items-center">
             <RefreshProgress progress={progress} hint={hint} onRetry={onRetry} />
             <button
@@ -124,12 +128,13 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
               <RefreshCw size={17} className={running ? "animate-spin" : ""} />
             </button>
           </div>
-          <CollectPill health={health} onRetry={onRetry} />
+          <div className="hidden md:block"><CollectPill health={health} onRetry={onRetry} /></div>
+          <NavLink to="/workbench?tab=inbox" title="站内通知" aria-label={"站内通知 "+unread+" 未读"} className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-wash"><Bell size={17}/>{unread>0&&<span className="absolute right-0 top-0 min-w-4 rounded-full bg-solid px-1 text-center text-[10px] text-solid-fg">{unread>99?"99+":unread}</span>}</NavLink>
           <button
             onClick={flipTheme}
             title={theme === "dark" ? "切换到亮色" : "切换到暗色"}
             aria-label={theme === "dark" ? "切换到亮色" : "切换到暗色"}
-            className="flex hit-44 h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-wash"
+            className="hidden hit-44 h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-wash sm:flex"
           >
             {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
           </button>

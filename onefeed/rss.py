@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit, urljoin, quote
 from xml.etree import ElementTree as ET
 from models import Item
+from . import __version__
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rss_sources (
@@ -123,7 +124,7 @@ def fetch(url: str, etag: str = "", modified: str = "", private: bool = False, *
                     sock.close()
             raise OSError("连接失败") from last
         conn._create_connection = connect_pinned
-        headers = {"User-Agent": "OneFeed/0.4 RSS", "Accept": accept or "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json", "Accept-Encoding": "identity"}
+        headers = {"User-Agent": f"OneFeed/{__version__} RSS", "Accept": accept or "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json", "Accept-Encoding": "identity"}
         if hop == 0:
             if etag and "\r" not in etag and "\n" not in etag: headers["If-None-Match"] = etag
             if modified and "\r" not in modified and "\n" not in modified: headers["If-Modified-Since"] = modified

@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
@@ -430,6 +430,18 @@ class Store:
             if version < 12:
                 from .rss import SCHEMA as RSS_SCHEMA
                 conn.executescript(RSS_SCHEMA)
+            if version < 13:
+                from .watch import SCHEMA as WATCH_SCHEMA
+                from .harness import SCHEMA as HARNESS_SCHEMA
+                from .plugin_drafts import SCHEMA as DRAFT_SCHEMA
+                conn.executescript(WATCH_SCHEMA)
+                conn.executescript(HARNESS_SCHEMA)
+                conn.executescript(DRAFT_SCHEMA)
+            if version < 14:
+                for table in ("watch_runs","watch_notifications"):
+                    cols={row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                    if "ai_summary" not in cols:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN ai_summary TEXT NOT NULL DEFAULT '{{}}'")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
         self.recompute_engage()
@@ -1130,17 +1142,19 @@ class Store:
             self.conn.execute(
                 "INSERT INTO agent_threads (id, title, created_at, updated_at) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, "
-                "title=CASE WHEN excluded.title != '' THEN excluded.title ELSE agent_threads.title END",
+                "title=CASE WHEN agent_threads.title = '' THEN excluded.title ELSE agent_threads.title END",
                 (thread_id, title[:200], now, now))
             self.conn.commit()
 
     def start_agent_run(self, run_id: str, thread_id: str = "", input_text: str = "",
-                        model: str = "") -> None:
+                        model: str = "", timeout: float = 120) -> None:
+        from .harness import OWNER
         with self._write_lock:
             self.conn.execute(
                 "INSERT INTO agent_runs (id, thread_id, status, input, model, created_at) "
                 "VALUES (?, ?, 'running', ?, ?, ?)",
                 (run_id, thread_id, input_text[:2000], model[:120], int(time.time())))
+            self.conn.execute("INSERT INTO agent_run_leases(run_id,owner,expires_at) VALUES(?,?,?)",(run_id,OWNER,int(time.time()+max(5,timeout)+15)))
             self.conn.commit()
         if thread_id:
             self.ensure_thread(thread_id, title=input_text[:60])
@@ -1151,20 +1165,24 @@ class Store:
         with self._write_lock:
             self.conn.execute(
                 "UPDATE agent_runs SET status=?, reply=?, error=?, steps=?, ms=?, tokens=?, "
-                "finished_at=? WHERE id=?",
+                "finished_at=? WHERE id=? AND status='running'",
                 (status, reply[:4000], error[:1000], int(steps), int(ms), int(tokens),
                  int(time.time()), run_id))
+            self.conn.execute("DELETE FROM agent_run_leases WHERE run_id=?",(run_id,))
             self.conn.commit()
 
     def add_agent_step(self, run_id: str, seq: int, kind: str, name: str = "",
-                       payload: dict[str, Any] | None = None, undo_token: str = "") -> None:
+                       payload: dict[str, Any] | None = None, undo_token: str = "",
+                       lease_owner: str | None = None) -> bool:
         with self._write_lock:
-            self.conn.execute(
-                "INSERT OR REPLACE INTO agent_steps "
-                "(run_id, seq, kind, name, payload, undo_token, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (run_id, int(seq), kind, name[:120],
-                 json.dumps(payload or {}, ensure_ascii=False), undo_token, int(time.time())))
+            params=(run_id,int(seq),kind,name[:120],json.dumps(payload or {},ensure_ascii=False),undo_token,int(time.time()))
+            if lease_owner is not None:
+                cursor=self.conn.execute("INSERT OR REPLACE INTO agent_steps (run_id,seq,kind,name,payload,undo_token,at) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM agent_run_leases WHERE run_id=? AND owner=? AND expires_at>=?)",
+                                         (*params,run_id,lease_owner,int(time.time())))
+            else:
+                cursor=self.conn.execute("INSERT OR REPLACE INTO agent_steps (run_id,seq,kind,name,payload,undo_token,at) VALUES (?,?,?,?,?,?,?)",params)
             self.conn.commit()
+            return cursor.rowcount>0
 
     @staticmethod
     def _decode_step(row: dict[str, Any]) -> dict[str, Any]:
@@ -1230,9 +1248,9 @@ class Store:
         limit = max(1, min(int(limit), 100))
         rows = self.conn.execute(
             "SELECT id, input, reply, status, steps, ms, error, created_at, finished_at "
-            "FROM agent_runs WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?",
+            "FROM agent_runs WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (thread_id, limit)).fetchall()
-        out = [dict(r) for r in rows]
+        out = [dict(r) for r in reversed(rows)]
         if steps:
             for run in out:
                 events = self.conn.execute(

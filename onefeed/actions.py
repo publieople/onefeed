@@ -424,6 +424,98 @@ def act_add_subscription(ctx: Ctx, candidate_id: str = "", group_name: str = "")
     return result
 
 
+# Information workbench. Read tools cannot change persistent state; writes use L3.
+def _workbench_call(fn,*args,**kwargs):
+    try:return fn(*args,**kwargs)
+    except ValueError as exc:raise ActionError(str(exc)) from None
+
+
+@action("list_watch_tasks",L0,"列出定时关注任务和本地通知状态",{})
+def act_list_watch_tasks(ctx:Ctx)->dict:
+    from . import watch
+    from .discovery import redact_agent_message
+    tasks=[]
+    for task in watch.list_tasks(ctx.store):
+        task={**task,"title":redact_agent_message(task["title"]),"terms":[redact_agent_message(x) for x in task["terms"]]}
+        tasks.append(task)
+    return {"tasks":tasks,"unread":watch.notifications(ctx.store,1)["unread"]}
+
+
+@action("get_watch_digest",L0,"读取一项关注任务的最近简报（本地条目出处）",{"task_id":_p("str","任务 ID")})
+def act_get_watch_digest(ctx:Ctx,task_id:str="")->dict:
+    from . import watch
+    runs=_workbench_call(watch.get_runs,ctx.store,task_id,3)
+    from .discovery import redact_agent_message
+    latest=next((r for r in runs if r.get("entries")),None)
+    items=[];entries=[]
+    if latest:
+        for entry in latest["entries"][:10]:
+            entries.append({**entry,**{k:redact_agent_message(str(entry.get(k) or "")) for k in ("title","source","excerpt")}})
+            row=ctx.store.get_item(entry["id"])
+            if row:
+                brief=_brief(row)
+                for k in ("title","author","text"):brief[k]=redact_agent_message(str(brief.get(k) or ""))
+                items.append(brief)
+    return {"runs":[{k:v for k,v in r.items() if k!="entries"} for r in runs],
+            "entries":entries,"items":items}
+
+
+@action("create_watch_task",L3,"创建一项具有明确来源与通知范围的持续关注任务",{"config":_p("object","任务配置对象")})
+def act_create_watch(ctx:Ctx,config=None)->dict:
+    from . import watch
+    task=_workbench_call(watch.save_task,ctx.store,config or {})
+    ctx.send("action","create_watch_task",{"id":task["id"],"title":task["title"]})
+    return {"ok":True,"task":watch.public_task(task)}
+
+
+@action("manage_watch_task",L3,"手动检查/暂停/恢复/取消一个指定关注任务",{"task_id":_p("str","任务 ID"),"operation":_p("str","run/pause/resume/cancel")})
+def act_manage_watch(ctx:Ctx,task_id:str="",operation:str="")->dict:
+    from . import watch
+    if operation=="run":result=_workbench_call(watch.queue_now,ctx.store,task_id)
+    elif operation=="pause":result=_workbench_call(watch.set_enabled,ctx.store,task_id,False)
+    elif operation=="resume":result=_workbench_call(watch.set_enabled,ctx.store,task_id,True)
+    elif operation=="cancel":result=_workbench_call(watch.cancel,ctx.store,task_id)
+    else:raise ActionError("操作必须是 run/pause/resume/cancel")
+    ctx.send("action","manage_watch_task",{"id":task_id,"operation":operation})
+    return {"ok":True,"task":watch.public_task(result)}
+
+
+@action("list_memory",L0,"查看已开启的用户明确保存的记忆",{})
+def act_list_memory(ctx:Ctx)->dict:
+    from . import harness
+    if not harness.memory_enabled(ctx.store):return {"enabled":False,"notes":[]}
+    result=harness.memories(ctx.store)
+    return {"enabled":True,"notes":result["notes"][:15],"total":len(result["notes"])}
+
+
+@action("remember_preference",L3,"保存一条用户明确指定的偏好或信息（不作为授权）",{"text":_p("str","用户明确指定的记忆")})
+def act_remember(ctx:Ctx,text:str="")->dict:
+    from . import harness
+    if not harness.memory_enabled(ctx.store):raise ActionError("记忆已关闭，请由用户在工作台开启")
+    result=_workbench_call(harness.save_memory,ctx.store,text)
+    ctx.send("action","remember_preference",{"id":result["id"]})
+    return {"ok":True,"id":result["id"]}
+
+
+@action("forget_preference",L3,"删除一条指定的记忆",{"note_id":_p("str","记忆 ID")})
+def act_forget(ctx:Ctx,note_id:str="")->dict:
+    from . import harness
+    result=_workbench_call(harness.delete_memory,ctx.store,note_id)
+    ctx.send("action","forget_preference",{"id":note_id})
+    return result
+
+
+@action("draft_plugin",L3,"生成离线无权限的插件草稿（清单与样例，绝不安装或执行）",
+        {"title":_p("str","插件名称"),"homepage":_p("str","用户提供或公开搜索证实的站点主页"),"plugin_id":_p("str","可选英文 ID")})
+def act_draft_plugin(ctx:Ctx,title:str="",homepage:str="",plugin_id:str="")->dict:
+    from . import plugin_drafts
+    homepage=_known_web_url(ctx,homepage)
+    result=_workbench_call(plugin_drafts.save,ctx.store,title,homepage,plugin_id)
+    validation=_workbench_call(plugin_drafts.verify,result)
+    ctx.send("action","draft_plugin",{"id":result["id"],"title":result["title"]})
+    return {"ok":True,"id":result["id"],"title":result["title"],"validation":validation,"note":"在工作台插件草稿中查看/下载；未安装、未执行"}
+
+
 # ---------------------------------------------------------------- L1 纯 UI
 def _ui(ctx: Ctx, kind: str, name: str, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.send("action", name, {"kind": kind, "payload": payload})

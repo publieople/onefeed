@@ -13,6 +13,7 @@ import { loadItemPageComponent } from "./pages/itemPageLoader";
 // 冷点进来先 await 模块就位再起转场（见 pages/itemPageLoader.ts）。主包因此少了整个详情页。
 const ItemPage = lazy(loadItemPageComponent);
 
+const WorkbenchPage = lazy(() => import("./pages/WorkbenchPage"));
 const SourcesPage = lazy(() => import("./pages/SourcesPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
@@ -477,6 +478,7 @@ export default function App() {
           >
             <Routes location={location}>
               <Route path="/" element={<FeedPage ctx={ctx} />} />
+              <Route path="/workbench" element={<WorkbenchPage ctx={ctx} />} />
               <Route path="/sources" element={<SourcesPage ctx={ctx} />} />
               <Route path="/following" element={<FollowingPage ctx={ctx} />} />
               <Route path="/collect" element={<FollowingPage ctx={ctx} mode="collect" />} />

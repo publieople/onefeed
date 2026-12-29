@@ -131,6 +131,7 @@ export default function AgentThread({ padding = "px-4 py-4" }: { padding?: strin
               {turn.trace.some(e=>e.kind==="action"&&e.name==="add_subscription")&&<a className="inline-block rounded-full border border-line px-3 py-1.5 text-xs text-ink" href="/sources">查看订阅</a>}
             </div> : null}
 
+            {turn.trace?.some(e=>e.kind==="action"&&["create_watch_task","manage_watch_task","remember_preference","forget_preference","draft_plugin"].includes(e.name))&&<a href="/workbench" className="ml-8 inline-block rounded-full border border-line px-3 py-1.5 text-xs text-muted">查看信息工作台</a>}
             {turn.trace?.length ? (
               <div className="pl-8">
                 <TraceDisclosure

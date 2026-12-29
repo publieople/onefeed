@@ -132,8 +132,8 @@ def validate_manifest(data: Any, plugin_dir: Path | None = None,
         errors.append(f"entry 指向的文件不存在：{entry}")
 
     caps = data.get("capabilities")
-    if not isinstance(caps, list) or not caps:
-        errors.append("capabilities 必填：至少声明一项（http / browser / cli）")
+    if not isinstance(caps, list):
+        errors.append("capabilities 必填：声明权限列表（可为空，表示离线无权限插件）")
         caps = []
     else:
         unknown = [c for c in caps if c not in CAPABILITIES]

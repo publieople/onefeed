@@ -143,6 +143,7 @@ const HINTS = [
   "今天 B 站有什么值得看的 AI 内容",
   "随便来点，别老是同一个平台",
   "把这周热度最高的几条挑出来",
+  "帮我持续关注开源 AI 项目更新",
 ];
 
 function readThread(): string {
@@ -374,7 +375,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // 后台线程的 UI 动作不能劫持前台：它只是没人看的时候继续把活干完
       if (key !== activeKeyRef.current) return;
       const payload = (event.data?.payload ?? {}) as Record<string, unknown>;
-      if (event.name === "add_subscription") {
+      if (["create_watch_task","manage_watch_task","remember_preference","forget_preference","draft_plugin"].includes(event.name)) {
+        window.dispatchEvent(new CustomEvent("onefeed:workbench-updated"));
+      } else if (event.name === "add_subscription") {
         window.dispatchEvent(new CustomEvent("onefeed:rss-sources-updated"));
       } else if (event.name === "ui_filter") {
         const detail = {

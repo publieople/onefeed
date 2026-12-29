@@ -941,7 +941,8 @@ def agent_run_confirm(request: Request, run_id: str,
     if not confirm_id:
         raise HTTPException(status_code=400, detail={"code": "no_confirm",
                                                      "message": "缺 confirm_id"})
-    ok = _agent_runtime().resolve_confirm(run_id, confirm_id, bool(payload.get("allow")))
+    if not isinstance(payload.get("allow"),bool): raise HTTPException(status_code=400,detail={"message":"确认必须明确为 true 或 false"})
+    ok = _agent_runtime().resolve_confirm(run_id, confirm_id, payload["allow"])
     if not ok:
         raise HTTPException(status_code=404, detail={"code": "confirm_expired",
                                                      "message": "这条确认已过期"})
@@ -1106,6 +1107,159 @@ def _rss_call(fn, *args):
         return fn(*args)
     except rss.RSSError as exc:
         raise HTTPException(status_code=400, detail={"code": "rss_error", "message": str(exc)}) from None
+
+
+# Persistent information-workbench endpoints. All writes are explicit local UI actions.
+def _local_call(fn,*args,**kwargs):
+    try: return fn(*args,**kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400,detail={"code":"workbench_error","message":str(exc)}) from None
+
+def _task_confirm(body):
+    if body.get("confirm") is not True:
+        raise HTTPException(status_code=400,detail={"message":"请确认该本地操作"})
+    return {k:v for k,v in body.items() if k!="confirm"}
+
+
+@router.get("/watch/tasks")
+def watch_tasks(request: Request):
+    from . import watch
+    return {"tasks":watch.list_tasks(_store(request))}
+
+
+@router.post("/watch/tasks")
+def watch_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import watch
+    task=_local_call(watch.save_task,_store(request),_task_confirm(body))
+    request.app.state.scheduler.wake()
+    return watch.public_task(task)
+
+
+@router.put("/watch/tasks/{task_id}")
+def watch_update(request: Request,task_id:str,body:dict[str,Any]=Body(...)):
+    from . import watch
+    task=_local_call(watch.save_task,_store(request),_task_confirm(body),task_id)
+    request.app.state.scheduler.wake()
+    return watch.public_task(task)
+
+
+@router.post("/watch/tasks/{task_id}/control")
+def watch_control(request: Request,task_id:str,body:dict[str,Any]=Body(...)):
+    from . import watch
+    params=_task_confirm(body)
+    op=params.get("operation")
+    store=_store(request)
+    if op=="run": result=_local_call(watch.queue_now,store,task_id)
+    elif op=="pause": result=_local_call(watch.set_enabled,store,task_id,False)
+    elif op=="resume": result=_local_call(watch.set_enabled,store,task_id,True)
+    elif op=="cancel": result=_local_call(watch.cancel,store,task_id)
+    else: raise HTTPException(status_code=400,detail={"message":"无效任务操作"})
+    request.app.state.scheduler.wake()
+    return watch.public_task(result)
+
+
+@router.delete("/watch/tasks/{task_id}")
+def watch_delete(request: Request,task_id:str):
+    from . import watch
+    _local_call(watch.delete_task,_store(request),task_id)
+    return {"ok":True}
+
+
+@router.get("/watch/tasks/{task_id}/runs")
+def watch_runs(request: Request,task_id:str):
+    from . import watch
+    return {"runs":_local_call(watch.get_runs,_store(request),task_id)}
+
+
+@router.get("/watch/notifications")
+def watch_notifications(request: Request,summary:bool=False):
+    from . import watch
+    if summary:
+        return {"unread":_store(request).conn.execute("SELECT count(*) FROM watch_notifications WHERE read_at=0").fetchone()[0]}
+    return watch.notifications(_store(request))
+
+
+@router.post("/watch/notifications/read")
+def watch_read(request: Request,body:dict[str,Any]=Body(...)):
+    from . import watch
+    return watch.read_notification(_store(request),str(body["id"]) if body.get("id") else None)
+
+
+@router.get("/agent/memory")
+def agent_memory(request: Request):
+    from . import harness
+    return harness.memories(_store(request))
+
+
+@router.post("/agent/memory")
+def memory_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import harness
+    data=_task_confirm(body)
+    return _local_call(harness.save_memory,_store(request),data.get("text",""))
+
+
+@router.put("/agent/memory/settings")
+def memory_settings(request: Request,body:dict[str,Any]=Body(...)):
+    from . import harness
+    return _local_call(harness.set_memory_enabled,_store(request),body.get("enabled"))
+
+
+@router.put("/agent/memory/{note_id}")
+def memory_update(request: Request,note_id:str,body:dict[str,Any]=Body(...)):
+    from . import harness
+    data=_task_confirm(body)
+    return _local_call(harness.save_memory,_store(request),data.get("text",""),note_id)
+
+
+@router.delete("/agent/memory/{note_id}")
+def memory_delete(request: Request,note_id:str):
+    from . import harness
+    return _local_call(harness.delete_memory,_store(request),note_id)
+
+
+@router.get("/agent/threads/{thread_id}/context")
+def agent_context(request: Request,thread_id:str):
+    from . import harness
+    return harness.checkpoint(_store(request),thread_id)
+
+
+@router.get("/plugin-drafts")
+def plugin_draft_list(request: Request):
+    from . import plugin_drafts
+    return {"drafts":plugin_drafts.list_drafts(_store(request))}
+
+
+@router.post("/plugin-drafts")
+def plugin_draft_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import plugin_drafts
+    data=_task_confirm(body)
+    return _local_call(plugin_drafts.save,_store(request),data.get("title",""),data.get("homepage",""),data.get("plugin_id",""))
+
+
+@router.get("/plugin-drafts/{draft_id}")
+def plugin_draft_get(request: Request,draft_id:str):
+    from . import plugin_drafts
+    return _local_call(plugin_drafts.get,_store(request),draft_id)
+
+
+@router.post("/plugin-drafts/{draft_id}/verify")
+def plugin_draft_verify(request: Request,draft_id:str):
+    from . import plugin_drafts
+    draft=_local_call(plugin_drafts.get,_store(request),draft_id)
+    return _local_call(plugin_drafts.verify,draft)
+
+
+@router.get("/plugin-drafts/{draft_id}/download")
+def plugin_draft_download(request: Request,draft_id:str):
+    from . import plugin_drafts
+    filename,data=_local_call(plugin_drafts.archive,_store(request),draft_id)
+    return Response(data,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="{filename}"'})
+
+
+@router.delete("/plugin-drafts/{draft_id}")
+def plugin_draft_delete(request: Request,draft_id:str):
+    from . import plugin_drafts
+    return _local_call(plugin_drafts.delete,_store(request),draft_id)
 
 
 # Public discovery: no account credentials or automatic subscription.
