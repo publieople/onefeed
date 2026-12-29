@@ -18,16 +18,18 @@ const FOCUSABLE =
 
 /** 唤起器：没打开时只剩这一条。信息流上是底部胶囊，其他页是右下角圆钮。 */
 export function AgentLauncher() {
-  const { onItemPage, pinned, turns } = { ...useAgentSurface(), ...useAgentSession() };
+  const { onItemPage, turns } = { ...useAgentSurface(), ...useAgentSession() };
   const { openWith } = useAgentActions();
   // 滚动感应：往下翻时它收起来让出内容，往回滚一点、或指针贴到底边再出来。
   // 收起用的是位移 + 透明（节点还在），所以还要把 tabIndex 和 pointer-events 一起关掉。
-  const { shown, hold } = useLauncherReveal();
+  const { shown:scrollShown, hold } = useLauncherReveal();
+  const {pathname}=useLocation();
+  const shown=(pathname!=="/"&&!onItemPage)||scrollShown;
   useEffect(()=>{const sync=()=>{const el=document.getElementById("onefeed-shared-composer");hold(Boolean(el&&(el.matches(":hover")||el.contains(document.activeElement))));};window.addEventListener("onefeed:composer-hold",sync);sync();return()=>window.removeEventListener("onefeed:composer-hold",sync);},[hold]);
   const lift = shown ? "translate-y-0 opacity-100" : "translate-y-[130%] opacity-0";
   const reach = shown ? "pointer-events-auto" : "pointer-events-none";
   // ≥1800 右栏常驻，详情页再挂个圆钮就是两个入口打架
-  if (onItemPage && pinned) return null;
+  // Even on a wide screen the optional right rail may be closed: keep the corner entry.
   // 入口贴内容栏的右沿，不贴屏幕右沿：页面主体有 1240 上限，贴屏幕会在宽屏上飘到空白里去，
   // 视觉上跟内容脱节。代位盒子（motion/ghost.ts）算的是同一组边距，两边必须一起改。
   if (onItemPage) {
@@ -266,16 +268,13 @@ function SharedComposer({slot}:{slot:string}) {
 }
 
 export default function AgentSurface() {
-  const { mode, onAgentPage,onItemPage } = useAgentSurface();
-  const { pathname,search } = useLocation();
-  const chat=onAgentPage && !["discover","memory","drafts"].includes(new URLSearchParams(search).get("view")||"");
-  const sheet = usePresence(!onAgentPage && mode === "sheet", 220);
-  const floating=!onAgentPage&&pathname!=="/settings";
-  const slot=chat?"page":onAgentPage?"hidden":mode==="rail"?"rail":mode==="sheet"&&sheet.mounted?"sheet":floating&&!onItemPage?"launcher":"hidden";
+  const { mode, onAgentChat,onItemPage } = useAgentSurface();
+  const sheet = usePresence(!onAgentChat && mode === "sheet", 220);
+  const slot=onAgentChat?"page":mode==="rail"?"rail":mode==="sheet"&&sheet.mounted?"sheet":!onItemPage?"launcher":"hidden";
   return (
     <>
-      {floating && mode==="closed" ? <AgentLauncher /> : null}
-      {!onAgentPage && sheet.mounted ? <AgentSheet shown={sheet.shown} named={mode === "sheet"} /> : null}
+      {!onAgentChat && mode==="closed" ? <AgentLauncher /> : null}
+      {!onAgentChat && sheet.mounted ? <AgentSheet shown={sheet.shown} named={mode === "sheet"} /> : null}
       <SharedComposer slot={slot}/>
     </>
   );

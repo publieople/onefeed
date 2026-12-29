@@ -1125,7 +1125,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                 animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }}
                 exit={{ opacity: 0, y: 14, scale: 0.98, x: "-50%" }}
                 transition={{ duration: reduce ? 0 : 0.24, ease: EASE }}
-                className="fixed bottom-6 left-1/2 z-40 w-max max-w-[calc(100vw-24px)]"
+                className="fixed bottom-24 left-1/2 z-40 w-max max-w-[calc(100vw-24px)]"
               >
                 <div className="flex items-center gap-2 rounded-full border border-line bg-paper px-2 py-1.5 pl-4 shadow-[0_12px_34px_rgba(26,22,14,0.16)]">
                   <span className="whitespace-nowrap text-[12px] text-ink">有未保存的改动</span>
@@ -1160,7 +1160,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
             animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }}
             exit={{ opacity: 0, y: 10, scale: 0.98, x: "-50%" }}
             transition={{ duration: reduce ? 0 : 0.2, ease: EASE }}
-            className="fixed bottom-24 left-1/2 z-50 rounded-full bg-solid px-5 py-2.5 text-[13px] text-solid-fg shadow-pop"
+            className={"fixed left-1/2 z-50 rounded-full bg-solid px-5 py-2.5 text-[13px] text-solid-fg shadow-pop "+(dirty?"bottom-40":"bottom-24")}
           >
             {note}
           </motion.div>

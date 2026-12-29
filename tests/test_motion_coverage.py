@@ -65,7 +65,7 @@ def test_bottom_sheet_keeps_a_mounted_exit():
     assert "sheet-in fixed bottom-0" in surface
     assert "translate-y-6 opacity-0" in surface
     assert "export function AgentSheet({ shown = true, named = true }" in surface
-    assert 'usePresence(!onAgentPage && mode === "sheet", 220)' in surface
+    assert 'usePresence(!onAgentChat && mode === "sheet", 220)' in surface
     # 退场期间底部插槽可先出现，但只允许一个真实 composer 节点。
     assert surface.count("<SharedComposer slot={slot}/>") == 1
     assert surface.count("<AgentComposer ") == 1
@@ -134,7 +134,7 @@ def test_every_surface_that_pops_in_has_a_feedback():
     assert 'data-popover-state={open?"open":"closed"}' in read("web/src/components/ui/ColsPicker.tsx")
     assert "usePresence(open, reduce ? 0 : DUR.fast * 1000)" in read("web/src/components/ui/ColsPicker.tsx")
     assert 'key={tab}' in read("web/src/components/RightRail.tsx")
-    assert "rise fixed bottom-6 left-1/2 z-50" in read("web/src/pages/MarketPage.tsx")
+    assert "rise fixed bottom-24 left-1/2 z-50" in read("web/src/pages/MarketPage.tsx")
     # 详情页两个 tab 的内容各自淡入，切 tab 不是硬换
     item = read("web/src/pages/ItemPage.tsx")
     assert '<div key="summary" className="rise">' in item

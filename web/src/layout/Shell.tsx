@@ -265,7 +265,8 @@ export default function Shell({
           {railOpen ? (
             <motion.div
               key="rail"
-              className="sticky top-[57px] z-40 flex h-[calc(100vh-57px)] min-h-[420px] shrink-0 justify-end overflow-hidden border-l border-line"
+              className="sticky top-[57px] z-40 flex shrink-0 justify-end overflow-hidden border-l border-line"
+              style={{height:`calc(100dvh - 57px - ${bannerHeight}px)`,minHeight:0}}
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: RIGHT_W, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}

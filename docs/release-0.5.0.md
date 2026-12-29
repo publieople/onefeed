@@ -34,3 +34,4 @@
 - 全局主题切换恢复及全站交互连续性改动已在后续开发树完成，旧候选包不包含这些最新改动；正式发布前必须按最新源码重打并验证 Windows 安装器与便携包。详见 [交互验收](../specs/021-interaction-motion/verification.md)。
 - 后续切页横向视差、跨页真实共享 Agent 输入条及页面滚动恢复亦已完成；以最新开发提交为发布候选源码。[浏览器验收](../specs/022-parallax-shared-composer/verification.md) 包含帧级实测与实际录屏。
 - 全局工作台在五个主页面常驻，窄屏用统一入口唤出同一个节点，Agent页消除重复历史栏；详见 [验收](../specs/023-global-workbench/verification.md)。Windows 上一候选包仍不包含这些界面改动，需要正式发布批准后按最新源码重新打包。
+- 全站 Agent composer 可达性复查，包括 Agent 所有二级标签、设置、各直接链接、历史线程恢复、状态条不遮挡与详情抽屉；详见 [全路由验收](../specs/024-composer-availability/verification.md)，新增可重复只读浏览器探针。正式 Windows 候选需按最新源码重新打包。

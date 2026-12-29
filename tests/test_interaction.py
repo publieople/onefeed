@@ -99,7 +99,7 @@ def test_dock_is_a_dialog() -> None:
     assert 'aria-live="polite"' in THREAD, "Agent 回复没有 aria-live，读屏听不到"
     assert "FOCUSABLE" in SURFACE and "Tab" in SURFACE, "没有 Tab 陷阱"
     # Esc 由 Provider 统一收，三种形态都生效
-    assert 'useHotkeys("dialog", { escape: close }, open&&!onAgentPage)' in AGENT
+    assert 'useHotkeys("dialog", { escape: close }, open&&!onAgentChat)' in AGENT
 
 
 @case
@@ -145,7 +145,7 @@ def test_item_page_agent_opens_from_the_rail_not_the_pill() -> None:
     「底栏横穿整页飞到右边」。详情页没有唤起器可缩，打开/收起都交给栏位自己。
     """
     open_fn = AGENT.split("const openWith")[1].split("const setFocus")[0]
-    assert "if(!onAgentPage)setOpen(true)" in open_fn
+    assert "if(!onAgentChat&&!options?.inline)setOpen(true)" in open_fn
     assert "createGhost" not in open_fn and "runNav(" not in open_fn
     assert 'mode==="rail"?"rail"' in SURFACE
     assert 'data-agent-composer-slot="rail"' in read("agent", "AgentRail.tsx")
@@ -292,6 +292,9 @@ def test_agent_surface_transitions() -> None:
     assert SURFACE.count("<AgentComposer ") == 1
     assert "geom.current" in SURFACE and "requestAnimationFrame(render)" in SURFACE
     assert 'data-agent-composer-slot="page"' in read("pages", "AgentPage.tsx")
+    assert "onAgentChat" in SURFACE and 'pathname!=="/settings"' not in SURFACE
+    assert '!onAgentChat && mode==="closed"' in SURFACE
+    assert "agentView" in read("agent", "agentView.ts")
     assert "runNav(" in AGENT
     assert "after?:" in nav and "opts.after?.()" in nav
     # 打开条目的两条路径（点卡片 / Agent 自己打开）共用 openItem

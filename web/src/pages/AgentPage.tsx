@@ -5,6 +5,7 @@ import type { AgentThread as AgentThreadMeta } from "../api";
 import { useAgentActions, useAgentHistory, useAgentSession } from "../agent/AgentProvider";
 
 import AgentThreadView from "../agent/AgentThread";
+import {agentView} from "../agent/agentView";
 import SectionTabs from "../components/SectionTabs";
 import ViewMotion from "../components/ui/ViewMotion";
 
@@ -23,38 +24,26 @@ export default function AgentPage({ctx}:{ctx:OutletCtx}) {
   const { items, loading } = useAgentHistory();
   const { resumeThread, newThread,openWith } = useAgentActions();
   const [params,setParams]=useSearchParams();
-  const raw=params.get("view");const view=raw==="discover"||raw==="memory"||raw==="drafts"?raw:"chat";
+  const view=agentView(params.toString());
 
   const tabs=[{id:"chat",name:"对话",icon:<MessageSquare size={15}/>},{id:"discover",name:"发现来源",icon:<Rss size={15}/>},{id:"memory",name:"记忆",icon:<Brain size={15}/>},{id:"drafts",name:"插件草稿",icon:<FileCode size={15}/>}];
-  const ask=(text:string)=>{setParams({}, {replace:true});openWith(text);};
+  const ask=(text:string)=>{setParams({}, {replace:true});openWith(text,{inline:true});};
 
   useEffect(() => {
     document.title = "Agent · OneFeed";
   }, []);
 
-  /* 刷新 / 直接进来：localStorage 里那段对话还没铺开，先拉回来 */
+  // Explicit thread URLs select the addressed conversation on every subview.
   useEffect(() => {
-    if (view!=="chat" || routeThread || !threadId || turns.length) return;
-    void resumeThread({ id: threadId, title: "", runs: 0, updated_at: 0 });
-  }, [routeThread, threadId, turns.length, resumeThread,view]);
-
-  /* 带着 threadId 进来（分享、刷新、历史回退）：把那段铺回来 */
-  useEffect(() => {
-    if(view!=="chat" || !routeThread || routeThread === threadId) return;
-    const found = items.find((t) => t.id === routeThread);
-    if (found) {
-      void resumeThread(found);
-      return;
-    }
-    // 列表还没回来时先按 id 拉，标题等列表回来再补
-    if (!loading) {
-      const stub: AgentThreadMeta = { id: routeThread, title: "", runs: 0, updated_at: 0 };
-      void resumeThread(stub);
-    }
-  }, [routeThread, threadId, items, loading, resumeThread,view]);
+    if(!routeThread)return;
+    const found=items.find(t=>t.id===routeThread);
+    if(!found&&loading)return;
+    const stub:AgentThreadMeta={id:routeThread,title:"",runs:0,updated_at:0};
+    void resumeThread(found??stub,{inline:true,silent:true});
+  },[routeThread,items,loading,resumeThread]);
 
   return (
-    <div className="mx-auto max-w-6xl min-w-0 pb-8 pt-6">
+    <div className={"mx-auto max-w-6xl min-w-0 pt-6 "+(view==="chat"?"pb-8":"pb-28")}>
       <header className="mb-4 flex items-start justify-between gap-3">
         <div><h1 className="of-page-heading">Agent</h1><p className="of-page-caption">对话、发现信息来源、管理记忆和插件草稿。</p></div>
         <button onClick={()=>{newThread();navigate("/agent",{replace:true});}} className="of-primary shrink-0"><Plus size={15}/> 新对话</button>

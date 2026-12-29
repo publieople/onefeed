@@ -26,6 +26,7 @@ import {
   type AiResponse,
   type FeedItem,
 } from "../api";
+import { isAgentChat, isAgentPage } from "./agentView";
 import { savedStore } from "./savedStore";
 import { createGhost } from "../motion/ghost";
 import { runNav } from "../motion/nav";
@@ -71,6 +72,7 @@ export interface AgentSurfaceState {
   pinned: boolean;
   onItemPage: boolean;
   onAgentPage: boolean;
+  onAgentChat: boolean;
   focus: AgentFocus | null;
   hintIndex: number;
   draft: string;
@@ -78,7 +80,7 @@ export interface AgentSurfaceState {
 
 export interface AgentActions {
   setOpen: (open: boolean) => void;
-  openWith: (prefill?: string) => void;
+  openWith: (prefill?: string, options?: {inline?:boolean}) => void;
   close: () => void;
   ask: (message: string, exclude?: string[]) => void;
   stop: () => void;
@@ -91,7 +93,7 @@ export interface AgentActions {
   loadHistory: () => void;
   /** 只刷新列表，不动历史面板的开合：左右侧的常驻栏用它 */
   refreshHistory: () => Promise<void>;
-  resumeThread: (thread: AgentThread) => void;
+  resumeThread: (thread: AgentThread, options?: {inline?:boolean;silent?:boolean}) => void;
   newThread: () => void;
   setFocus: (focus: AgentFocus | null) => void;
   openItem: (id: string, seed?: FeedItem) => void;
@@ -214,13 +216,17 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
 
   const onItemPage = location.pathname.startsWith("/item/");
-  const onAgentPage = location.pathname === "/agent" || location.pathname.startsWith("/agent/");
-  const onAgentPageRef=useRef(onAgentPage);onAgentPageRef.current=onAgentPage;
+  const onAgentPage = isAgentPage(location.pathname);
+  const onAgentChat=isAgentChat(location.pathname,location.search);
+  const onAgentChatRef=useRef(onAgentChat);onAgentChatRef.current=onAgentChat;
 
   /* 会话：每条线程一份状态。
      以前只有一份 turns/busy/live，切走之后旧轮的事件会写进新会话，停止也只能停眼前这条。
      现在每个线程各自收事件，切走只是把 activeKey 换掉，后台那轮照跑。 */
-  const initialKey = useRef(readThread() || mintThreadId());
+  const persistedKey=useRef(readThread());
+  const initialKey = useRef(persistedKey.current || mintThreadId());
+  const hydratedThreads=useRef(new Set<string>(persistedKey.current?[]:[initialKey.current]));
+  const threadReads=useRef(new Map<string,ReturnType<typeof getThread>>());
   const [threadId, setThreadId] = useState(initialKey.current);
   const [sessions, setSessions] = useState<Record<string, SessionCore>>(() => ({
     [initialKey.current]: blankSession(initialKey.current),
@@ -246,6 +252,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   /** 每条线程最多一条 SSE；key 是线程 id，后台线程的事件只写到自己那份 */
   const streamsRef = useRef<Map<string, StreamCtl>>(new Map());
+  const startingThreads=useRef(new Set<string>());
   const resumeToken = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -555,9 +562,13 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // 发到哪条线程就在入口定死：await 期间用户切走，回复也不能落到别人头上
       const key = activeKeyRef.current;
       const current = sessionsRef.current[key];
-      if (!said || current?.busy) return;
+      if (!said || current?.busy || startingThreads.current.has(key)) return;
+      startingThreads.current.add(key);
+      try{window.localStorage.setItem(THREAD_KEY,key);}catch{/* privacy mode */}
       setDraft("");
-      if(!onAgentPageRef.current)setOpen(true);
+      resumeToken.current++;
+      hydratedThreads.current.add(key);
+      if(!onAgentChatRef.current)setOpen(true);
       clearStopTimer(key);
       patchSession(key, (s) => ({
         ...s,
@@ -587,7 +598,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
         sayTo(key, err instanceof Error ? err.message : "请求失败");
         patchSession(key, (s) => ({ ...s, busy: false }));
-      }
+      } finally { startingThreads.current.delete(key); }
     },
     [clearStopTimer, fallback, focus, listen, patchSession, sayTo],
   );
@@ -692,19 +703,24 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   /** 接着上一段聊：把历史问答连同结果卡片、轨迹一起铺回来，再发消息就落进同一条线程 */
   const resumeThread = useCallback(
-    async (thread: AgentThread) => {
-      // 内存里已经有这条（哪怕正在后台跑）：只切过去，不重拉、不覆盖
-      if (sessionsRef.current[thread.id]) {
+    async (thread: AgentThread, options?: {inline?:boolean;silent?:boolean}) => {
+      const token = ++resumeToken.current;
+      const known=sessionsRef.current[thread.id];
+      // A persisted ID's empty first-render placeholder is not hydrated history.
+      if (known && (hydratedThreads.current.has(thread.id)||known.busy||known.turns.length)) {
         setThread(thread.id);
         setHistoryOpen(false);
-        if(!onAgentPageRef.current)setOpen(true);
+        if(!onAgentChatRef.current&&!options?.inline)setOpen(true);
         return;
       }
-      const token = ++resumeToken.current;
       try {
-        const data = await getThread(thread.id);
-        // 拉历史期间用户可能又点了另一条，别把旧结果按到他头上
+        let request=threadReads.current.get(thread.id);
+        if(!request){request=getThread(thread.id);threadReads.current.set(thread.id,request);}
+        const data = await request;
         if (token !== resumeToken.current) return;
+        const current=sessionsRef.current[thread.id];
+        if(current?.busy||current?.turns.length)return;
+        hydratedThreads.current.add(thread.id);
         const next: AgentTurn[] = [];
         const marked: string[] = [];
         for (const run of data.runs ?? []) {
@@ -766,21 +782,31 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
         setThread(thread.id);
         setHistoryOpen(false);
-        if(!onAgentPageRef.current)setOpen(true);
+        if(!onAgentChatRef.current&&!options?.inline)setOpen(true);
       } catch {
-        say("这段对话没读到，稍后再试。");
-      }
+        if(token===resumeToken.current&&!options?.silent)say("这段对话没读到，稍后再试。");
+      } finally { threadReads.current.delete(thread.id); }
     },
     [patchSession, say, setThread],
   );
 
+  useEffect(()=>{
+    // Restore the previous session on any entry page, except an explicit thread URL
+    // (AgentPage is authoritative there). Does not open a drawer or send anything.
+    if(persistedKey.current&&!/^\/agent\/[^/]+/.test(location.pathname)){
+      void resumeThread({id:persistedKey.current,title:"",runs:0,updated_at:0},{inline:true,silent:true});
+    }
+    // Only on initial mount; later route changes must not reset active conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
   const newThread = useCallback(() => {
     // 客户端先铸 id：新会话第一轮就有归属，切走再切回来不会跟「还没拿到 id」打架
     const id = mintThreadId();
+    resumeToken.current++;hydratedThreads.current.add(id);
     patchSession(id, () => blankSession(id));
     setThread(id);
     setHistoryOpen(false);
-    if(!onAgentPageRef.current)setOpen(true);
+    if(!onAgentChatRef.current)setOpen(true);
     inputRef.current?.focus();
   }, [patchSession, setThread]);
 
@@ -869,35 +895,35 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   }, [open]);
 
   const openWith = useCallback(
-    (prefill?: string) => {
+    (prefill?: string,options?:{inline?:boolean}) => {
       if (typeof prefill === "string") setDraft(prefill);
-      if(!onAgentPage)setOpen(true);
+      if(!onAgentChat&&!options?.inline)setOpen(true);else setOpen(false);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     },
-    [onAgentPage],
+    [onAgentChat],
   );
   // Full page uses the same composer and session, not a hidden modal scope.
-  useEffect(()=>{if(onAgentPage)setOpen(false);},[onAgentPage]);
+  useEffect(()=>{if(onAgentChat)setOpen(false);},[onAgentChat]);
 
   const setFocus = useCallback((next: AgentFocus | null) => setFocusState(next), []);
 
   /* 全站快捷键 / 唤起事件：面板打开时 Esc 收起 */
   useEffect(() => {
     const onAsk = () => {
-      if(!onAgentPage)setOpen(true);
+      if(!onAgentChat)setOpen(true);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     };
     window.addEventListener("onefeed:ask", onAsk);
     return () => window.removeEventListener("onefeed:ask", onAsk);
-  }, [onAgentPage]);
+  }, [onAgentChat]);
 
   useEffect(() => {
-    if (!open || onAgentPage) return;
+    if (!open || onAgentChat) return;
     pushScope("dialog");
     return () => popScope("dialog");
-  }, [open,onAgentPage]);
+  }, [open,onAgentChat]);
 
-  useHotkeys("dialog", { escape: close }, open&&!onAgentPage);
+  useHotkeys("dialog", { escape: close }, open&&!onAgentChat);
 
   /* 卸载时别把 SSE 和停止兜底定时器留在后台（每线程各一条） */
   useEffect(
@@ -911,7 +937,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const mode: AgentSurfaceState["mode"] = !open
+  const mode: AgentSurfaceState["mode"] = !open || onAgentChat
     ? "closed"
     : onItemPage && wide
       ? "rail"
@@ -934,8 +960,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   );
 
   const surface = useMemo<AgentSurfaceState>(
-    () => ({ open, mode, wide, pinned, onItemPage, onAgentPage, focus, hintIndex, draft }),
-    [open, mode, wide, pinned, onItemPage, onAgentPage, focus, hintIndex, draft],
+    () => ({ open, mode, wide, pinned, onItemPage, onAgentPage, onAgentChat, focus, hintIndex, draft }),
+    [open, mode, wide, pinned, onItemPage, onAgentPage, onAgentChat, focus, hintIndex, draft],
   );
 
   const actions = useMemo<AgentActions>(
