@@ -52,3 +52,5 @@
 - [手机 Agent 和首屏输入条](images/2026-12-29-expressive-390-light-agent.webp)
 - [手机深色设置](images/2026-12-29-expressive-390-dark-settings.webp)
 - [桌面深色外观设置](images/2026-12-29-expressive-1440-dark-appearance.webp)
+
+- 信息流来源筛选采用独立 `RssSourcePicker`：与平台轨道同一固定高度，右侧固定宽度胶囊；自绘 listbox 浮层复用主题而非原生 select。打开、关闭或平台切换不应改变下方内容的布局位置。长名称在触发器截断、在菜单可折行；保留键盘操作与焦点回归。

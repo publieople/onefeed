@@ -9,6 +9,7 @@ import { DEMO } from "../demo";
 import Card from "../components/Card";
 import Chips from "../components/Chips";
 import ColsPicker from "../components/ui/ColsPicker";
+import RssSourcePicker, { type RssSourceOption } from "../components/ui/RssSourcePicker";
 import { useGridCols, type ColsChoice } from "../layout/useGridCols";
 import { itemPageLoaded, loadItemPage } from "../pages/itemPageLoader";
 import { runNav } from "../motion/nav";
@@ -24,8 +25,8 @@ export default function FeedPage({ ctx }: Props) {
   const [params, setParams] = useSearchParams();
   const selected = useMemo(() => (params.get("p") ?? "").split(",").filter(Boolean), [params]);
   const sourceId = params.get("source") ?? "";
-  const [rssSources, setRssSources] = useState<{id:string;title:string;group_name:string}[]>([]);
-  useEffect(() => { if (!DEMO) void getJSON<{sources:{id:string;title:string;group_name:string}[]}>("/api/rss/sources?metadata_only=true").then(r=>setRssSources(r.sources)).catch(()=>{}); }, [ctx.reloadKey]);
+  const [rssSources, setRssSources] = useState<RssSourceOption[]>([]);
+  useEffect(() => { if (!DEMO) void getJSON<{sources:RssSourceOption[]}>("/api/rss/sources?metadata_only=true").then(r=>setRssSources(r.sources)).catch(()=>{}); }, [ctx.reloadKey]);
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const range: "all" | "today" = params.get("range") === "today" ? "today" : "all";
@@ -627,7 +628,7 @@ export default function FeedPage({ ctx }: Props) {
   // 底部给 AI 胶囊和渐隐层留出位置，最后一行卡片能滚到它上面
   return (
     <div className="pb-32">
-      <section className="flex flex-wrap items-center gap-3 pt-6">
+      <section data-feed-controls="" className="flex flex-wrap items-center gap-3 pt-6">
         <h1 className="font-display text-[15px] font-semibold tracking-tight">
           {savedOnly ? "我的收藏" : active ? "筛选结果" : range === "today" ? "今天" : "全部内容"}
         </h1>
@@ -684,21 +685,22 @@ export default function FeedPage({ ctx }: Props) {
         </span>
       </section>
 
-      {(sourceId || selected.includes("rss")) && <div className="mt-3 flex items-center gap-2 text-xs text-muted">
-        <label htmlFor="rss-source">订阅来源</label>
-        <select id="rss-source" className="of-field" value={sourceId} onChange={e=>patch({sourceId:e.target.value,platforms:["rss"]})}>
-          <option value="">全部 RSS</option>
-          {rssSources.map(s=><option key={s.id} value={s.id}>{s.group_name ? s.group_name+" / " : ""}{s.title}</option>)}
-          {sourceId && !rssSources.some(s=>s.id===sourceId) && <option value={sourceId}>指定订阅（历史记录）</option>}
-        </select>
-      </div>}
-      <section className="mt-4">
-        <Chips
-          selected={selected}
-          counts={counts}
-          total={ctx.summary?.total ?? 0}
-          platforms={chipPlatforms}
-          onChange={(ids) => patch({ platforms: ids, keyword: "" })}
+      {/* 平台与订阅来源是同一级筛选：来源槽始终固定在右端，切换不增减行。 */}
+      <section data-feed-source-row="" className="mt-4 flex min-w-0 items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0 flex-1">
+          <Chips
+            selected={selected}
+            counts={counts}
+            total={ctx.summary?.total ?? 0}
+            platforms={chipPlatforms}
+            onChange={(ids) => patch({ platforms: ids, keyword: "" })}
+          />
+        </div>
+        <RssSourcePicker
+          active={Boolean(sourceId) || selected.includes("rss")}
+          value={sourceId}
+          sources={rssSources}
+          onChange={(id) => patch({sourceId: id, platforms: ["rss"]})}
         />
       </section>
 
@@ -722,7 +724,7 @@ export default function FeedPage({ ctx }: Props) {
 
       {/* 换筛选后要立刻有动静：之前这一整屏到新数据回来之前一动不动，
           体感就是「点了没反应」，实测首帧要等 1 秒。 */}
-      <p className="mt-4 min-h-[20px] text-[13px] leading-relaxed text-muted" aria-live="polite">
+      <p data-feed-summary="" className="mt-4 h-10 line-clamp-2 text-[13px] leading-5 text-muted sm:h-5 sm:line-clamp-1" aria-live="polite">
         {feed.loading && feed.items.length > 0
           ? "正在按新条件筛…"
           : feed.loading && feed.items.length === 0
