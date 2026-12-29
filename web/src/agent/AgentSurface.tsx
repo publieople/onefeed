@@ -1,6 +1,7 @@
 import { History, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLocation } from "react-router-dom";
 import FilterBox from "../components/FilterBox";
 import { useLauncherReveal } from "../motion/useLauncherReveal";
 import { useModalScope } from "../motion/useModalScope";
@@ -236,13 +237,15 @@ export function AgentSheet({ shown = true, named = true }: { shown?: boolean; na
 
 export default function AgentSurface() {
   const { mode, onAgentPage } = useAgentSurface();
+  const { pathname } = useLocation();
+  const quietPage = pathname === "/settings" || pathname === "/following" || pathname === "/collect";
   // 抽屉的挂载寿命要比 mode==="sheet" 长一截：关闭时先滑下去，滑完再卸载。
   // 唤起器同期先不渲染，否则它会在抽屉退场的 220ms 里从底下冒出来抢镜。
   const sheet = usePresence(mode === "sheet", 220);
   if (onAgentPage) return null;
   return (
     <>
-      {mode === "closed" || !sheet.mounted ? <AgentLauncher /> : null}
+      {!quietPage && (mode === "closed" || !sheet.mounted) ? <AgentLauncher /> : null}
       {sheet.mounted ? <AgentSheet shown={sheet.shown} named={mode === "sheet"} /> : null}
     </>
   );

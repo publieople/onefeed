@@ -177,7 +177,8 @@ def test_pending_is_per_action() -> None:
 @case
 def test_settings_baseline_and_unload_guard() -> None:
     assert 'setBaseline("")' not in SETTINGS, "baseline 又被写成空串，dirty 会恒为 false"
-    assert 'setBaseline(JSON.stringify(next))' in SETTINGS
+    # 清除 key 只同步已落盘的 key 字段，不把其它未保存的分类修改标成已保存。
+    assert 'setBaseline(previous=>JSON.stringify({...JSON.parse(previous||"{}"),ai_api_key:"",ai_providers:[]}))' in SETTINGS
     assert "beforeunload" in SETTINGS, "没保存就关页面会静默丢改动"
     assert "choiceDialog" in SETTINGS and 'secondaryText: "不保存"' in SETTINGS, "站内离开没有保存/不保存/取消三选"
 

@@ -27,7 +27,8 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-wash/50"
+        aria-controls={id+"-settings-panel"}
+        className="flex w-full items-center gap-3 px-4 py-4 sm:px-5 text-left hover:bg-wash/50"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
@@ -51,6 +52,7 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
         {open ? (
           <motion.div
             key="body"
+            id={id+"-settings-panel"}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -60,7 +62,7 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
             }}
             style={{ overflow: "hidden" }}
           >
-            <div className="px-5 pb-5">{children}</div>
+            <div className="px-4 pb-5 sm:px-5">{children}</div>
           </motion.div>
         ) : null}
       </AnimatePresence>

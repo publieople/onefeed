@@ -192,16 +192,17 @@ function Row({
   );
 }
 
-export default function FollowingPage({ ctx, mode = "following" }: {
+export default function FollowingPage({ ctx, mode = "following", embedded = false }: {
   ctx: OutletCtx;
   /** collect = 抖音收藏页；同步器、接口、文案都换一套，但列表/布局沿用关注流。 */
   mode?: "following" | "collect";
+  embedded?: boolean;
 }) {
   const isCollect = mode === "collect";
   const base = isCollect ? "/api/collect" : "/api/following";
   useEffect(() => {
-    document.title = isCollect ? "收藏 · OneFeed" : "关注 · OneFeed";
-  }, [isCollect]);
+    if (!embedded) document.title = isCollect ? "收藏 · OneFeed" : "关注 · OneFeed";
+  }, [isCollect,embedded]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -378,7 +379,7 @@ export default function FollowingPage({ ctx, mode = "following" }: {
     prefetchDetail(item.id);
     navigate("/item/" + encodeURIComponent(item.id), {
       state: {
-        from: "/following" + location.search,
+        from: location.pathname + location.search,
         fromId: item.id,
         item,
       },
@@ -440,10 +441,10 @@ export default function FollowingPage({ ctx, mode = "following" }: {
   const lastSync = (data?.platforms ?? []).reduce((max, p) => Math.max(max, p.last_sync_at || 0), 0);
 
   return (
-    <div className="pb-28 pt-6">
+    <div className={embedded?"min-w-0":"pb-28 pt-6"}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-[22px] font-semibold tracking-tight">{isCollect ? "收藏" : "关注"}</h1>
+          {embedded?<h2 className="font-display text-[17px] font-semibold tracking-tight">{isCollect?"平台收藏":tab==="accounts"?"关注的人":"关注动态"}</h2>:<h1 className="font-display text-[22px] font-semibold tracking-tight">{isCollect ? "收藏" : "关注"}</h1>}
           <p className="mt-1 text-[12px] text-muted">
             {tab === "feed" ? (
               <>
@@ -487,7 +488,7 @@ export default function FollowingPage({ ctx, mode = "following" }: {
         </div>
       </header>
 
-      {isCollect ? null : (
+      {isCollect || embedded ? null : (
       <div className="mt-4 inline-flex items-center rounded-full border border-line bg-wash/40 p-0.5" role="tablist" aria-label="关注页视图">
         {([["feed", "动态"], ["accounts", "关注的人"]] as const).map(([id, label]) => (
           <button

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useLocation } from "react-router-dom";
 import { Info } from "lucide-react";
 import AgentSidebar from "../agent/AgentSidebar";
 import { useAgentActions, useAgentSurface } from "../agent/AgentProvider";
@@ -49,6 +50,8 @@ export default function Shell({
   children: ReactNode;
 }) {
   const shell = useShell();
+  const location=useLocation();
+  const focusPage=location.pathname.startsWith("/agent")||location.pathname==="/settings"||location.pathname==="/following"||location.pathname==="/collect";
   const { mode, onItemPage } = useAgentSurface();
   const { close } = useAgentActions();
 
@@ -63,7 +66,7 @@ export default function Shell({
   // 抽屉得先留着才能播退场：它滑出去之后才是真的卸载
   const drawer = usePresence(drawerOpen, 240);
 
-  const leftW = shell.left === "hidden" ? 0 : shell.left === "full" ? LEFT_W_FULL : LEFT_W_RAIL;
+  const leftW = focusPage || shell.left === "hidden" ? 0 : shell.left === "full" ? LEFT_W_FULL : LEFT_W_RAIL;
   const railOpen = pinned && (shell.rightOpen || rail);
   const reduce = useReducedMotion() ?? false;
 
@@ -178,7 +181,7 @@ export default function Shell({
         {/* 这一层是左栏本身：宽度跟右栏同一套补间，展开/收起时才不会整块瞬移。
             两段内容共用一个容器，点收起时那一列从 240 挤到 64，中间列跟着变宽。
             initial={false}：首次挂载直接落在当前宽度，别从上一次的值补一遍。 */}
-        {shell.left !== "hidden" ? (
+        {!focusPage && shell.left !== "hidden" ? (
           <motion.div
             data-shell-left={shell.left}
             initial={false}

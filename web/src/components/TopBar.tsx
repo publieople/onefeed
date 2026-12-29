@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { Bell, LayoutGrid, Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import { RefreshCw, Settings } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { getJSON, type Health, type RunState } from "../api";
 import { DEMO } from "../demo";
@@ -40,10 +40,10 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
 
   const [unread,setUnread]=useState(0);
   useEffect(()=>{if(DEMO)return;const refresh=()=>void getJSON<{unread:number}>("/api/watch/notifications?summary=true").then(r=>setUnread(r.unread)).catch(()=>{});refresh();const timer=window.setInterval(refresh,10000);window.addEventListener("onefeed:watch-notifications",refresh);return()=>{clearInterval(timer);window.removeEventListener("onefeed:watch-notifications",refresh);};},[]);
-  const [theme, setTheme] = useState<Theme>(() => currentTheme());
+  const [, setTheme] = useState<Theme>(() => currentTheme());
 
   const flipTheme = () => {
-    const next: Theme = theme === "dark" ? "light" : "dark";
+    const next: Theme = currentTheme() === "dark" ? "light" : "dark";
     // 换色和图标都要在同一帧里换掉，View Transition 抓到的「新页面」才是目标主题
     runThemeTransition(() => {
       applyTheme(next);
@@ -51,15 +51,14 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
     });
   };
 
-  // 「t」键换主题：键盘用户不必去点右上角
+  // 「t」键换主题；外观设置也提供同样的操作。
   useEffect(() => {
     const onTheme = () => flipTheme();
     window.addEventListener("onefeed:theme", onTheme);
     return () => window.removeEventListener("onefeed:theme", onTheme);
-    // 依赖 theme：flipTheme 闭包里读它，但它每帧都会新建——这里只认 theme，
-    // 否则每次渲染都解绑重绑一次，滚动时白白烧主线程。
+    // flipTheme 读取当前 DOM 中的主题，不依赖渲染时的旧值。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme]);
+  }, []);
 
   return (
     // 顶栏独立成一层转场元素：整页在飞，导航不能跟着抖
@@ -74,88 +73,38 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-solid text-[13px] font-semibold text-solid-fg">
             O
           </span>
-          <span className="hidden text-[17px] font-semibold tracking-tight sm:inline">OneFeed</span>
-          <span className="hidden text-[11px] uppercase tracking-[0.16em] text-fade sm:inline">
+          <span className="hidden text-[17px] font-semibold tracking-tight md:inline">OneFeed</span>
+          <span className="hidden text-[11px] uppercase tracking-[0.16em] text-fade xl:inline">
             feed · {health?.plugins ?? 0} sources
           </span>
         </NavLink>
-        {/* 三条内容通道：信息流是平台推荐，关注是「我关注的人」，收藏是我自己收的。 */}
-        <nav aria-label="内容视图" className="ml-1 flex min-w-0 items-center overflow-x-auto whitespace-nowrap rounded-full border border-line bg-wash/40 p-0.5">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
-              (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")
-            }
-          >
-            信息流
-          </NavLink>
-          <NavLink
-            to="/following"
-            className={({ isActive }) =>
-              "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
-              (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")
-            }
-          >
-            关注
-          </NavLink>
-          <NavLink to="/workbench" className={({ isActive }) => "flex h-7 shrink-0 items-center rounded-full px-2.5 text-[12px] transition "+(isActive?"bg-paper text-ink shadow-sm":"text-muted hover:text-ink")}>工作台</NavLink>
-          <NavLink to="/sources" className={({ isActive }) =>
-            "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
-              (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")}>订阅</NavLink>
-          <NavLink
-            to="/collect"
-            className={({ isActive }) =>
-              "flex h-7 items-center rounded-full px-2.5 text-[12px] transition " +
-              (isActive ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink")
-            }
-          >
-            收藏
-          </NavLink>
+        {/* 四个核心区域；设置是全局工具，而不是第五个内容入口。 */}
+        <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center gap-0.5 whitespace-nowrap sm:gap-1">
+          {[
+            {to:"/",name:"信息流",end:true},
+            {to:"/following",name:"关注列表",end:false},
+            {to:"/agent",name:"Agent",end:false},
+            {to:"/collect",name:"收藏",end:false},
+          ].map(item=><NavLink key={item.to} to={item.to} end={item.end} className={({isActive})=>"relative inline-flex h-10 shrink-0 items-center justify-center rounded-lg px-2 text-[12px] font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink sm:px-3 sm:text-[13px] "+(isActive?"bg-wash text-ink":"text-muted hover:bg-wash/60 hover:text-ink")}>
+             {item.name}{item.to==="/following"&&unread>0&&<span aria-label={unread+" 条未读简报"} className="absolute -right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-solid px-1 text-[10px] text-solid-fg">{unread>99?"99+":unread}</span>}
+          </NavLink>)}
         </nav>
-        {/* 右组是一排同规格的件：刷新（进度从它左边长出来）→ 采集情况 → 主题 / 市场 / 设置。
-            采集那件以前是一行裸文本，宽度随字数跳，现在和图标按钮同高同位。 */}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <div className="relative flex items-center">
             <RefreshProgress progress={progress} hint={hint} onRetry={onRetry} />
-            <button
-              onClick={clickRefresh}
-              title={refreshTitle}
-              aria-label={refreshTitle}
-              className="flex hit-44 h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-wash"
-            >
+            <button onClick={clickRefresh} title={refreshTitle} aria-label={refreshTitle}
+              className="flex hit-44 h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-wash">
               <RefreshCw size={17} className={running ? "animate-spin" : ""} />
             </button>
           </div>
-          <div className="hidden md:block"><CollectPill health={health} onRetry={onRetry} /></div>
-          <NavLink to="/workbench?tab=inbox" title="站内通知" aria-label={"站内通知 "+unread+" 未读"} className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-wash"><Bell size={17}/>{unread>0&&<span className="absolute right-0 top-0 min-w-4 rounded-full bg-solid px-1 text-center text-[10px] text-solid-fg">{unread>99?"99+":unread}</span>}</NavLink>
-          <button
-            onClick={flipTheme}
-            title={theme === "dark" ? "切换到亮色" : "切换到暗色"}
-            aria-label={theme === "dark" ? "切换到亮色" : "切换到暗色"}
-            className="hidden hit-44 h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-wash sm:flex"
-          >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
-          <NavLink
-            to="/market"
-            title="插件市场"
-            aria-label="插件市场"
-            className={({ isActive }) =>
-              "flex hit-44 h-9 w-9 items-center justify-center rounded-full transition hover:bg-wash " +
-              (isActive ? "text-ink" : "text-muted")
-            }
-          >
-            <LayoutGrid size={17} />
-          </NavLink>
+          <div className="hidden lg:block"><CollectPill health={health} onRetry={onRetry} /></div>
           <NavLink
             to="/settings"
             title="设置"
             aria-label="设置"
             className={({ isActive }) =>
               "flex hit-44 h-9 w-9 items-center justify-center rounded-full transition hover:bg-wash " +
-              (isActive ? "text-ink" : "text-muted")
+              (isActive ? "bg-wash text-ink" : "text-muted")
             }
           >
             <Settings size={17} />

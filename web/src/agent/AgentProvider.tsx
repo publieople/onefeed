@@ -394,7 +394,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           navigate(qs ? "/?" + qs : "/", { state: { vt: true } });
         }
       } else if (event.name === "ui_navigate" && payload.page === "sources") {
-        navigate("/sources");
+        navigate("/settings?section=sources");
       } else if (event.name === "ui_open_item" && payload.id) {
         const id = String(payload.id);
         // Agent 自己走到一条内容上：跟点卡片走同一套转场（信息流里有卡就用卡，

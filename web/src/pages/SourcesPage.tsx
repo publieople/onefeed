@@ -13,7 +13,7 @@ const fresh = (): Draft => ({ title: "", url: "", group_name: "", enabled: true,
 const input = "w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-orange-400/60";
 const button = "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-xs text-ink hover:bg-wash disabled:opacity-50";
 const primary = "inline-flex items-center justify-center gap-1.5 rounded-full bg-ink px-4 py-2 text-sm text-paper hover:opacity-90 disabled:opacity-50";
-export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
+export default function SourcesPage({ ctx, embedded = false }: { ctx: OutletCtx; embedded?:boolean }) {
   const [sources, setSources] = useState<Source[]>([]);
   const [draft, setDraft] = useState<Draft>(fresh);
   const newDraft = async()=>{let d=fresh();try{const c=await getJSON<{rsshub_url:string}>("/api/rss/discovery/settings");d={...d,hub:c.rsshub_url};}catch{}setDraft(d);setEdit(null);setForm(true);};
@@ -42,14 +42,15 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
   };
   const ask = (message: string) => agent.openWith(message);
   const groups = [...new Set(sources.map(s => s.group_name))];
-  return <div className="mx-auto max-w-5xl p-5 pb-24 md:p-8">
+  return <div className={embedded?"min-w-0":"mx-auto max-w-5xl p-5 pb-24 md:p-8"}>
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <div className="mb-2 flex items-center gap-2 text-sm text-muted"><Rss size={16} className="text-orange-500"/> 信息源 / RSS</div>
-        <h1 className="text-2xl font-semibold text-ink">订阅</h1>
+        {!embedded&&<div className="mb-2 flex items-center gap-2 text-sm text-muted"><Rss size={16} className="text-orange-500"/> 信息源 / RSS</div>}
+        {embedded?<h2 className="text-lg font-semibold text-ink">RSS 订阅</h2>:<h1 className="text-2xl font-semibold text-ink">订阅</h1>}
         <p className="mt-2 text-sm text-muted">将网站、RSSHub 和其他阅读器的订阅接入统一信息流。</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {embedded&&<Link to="/agent?view=discover" className={button}><Sparkles size={15}/> 发现来源</Link>}
         <label className={button + " cursor-pointer"}><FileUp size={15}/> 导入 OPML<input type="file" className="hidden" accept=".opml,.xml,text/xml" disabled={!!busy} onChange={event => {
           const file = event.target.files?.[0]; if (!file) return;
           void perform("opml", async () => {
@@ -63,7 +64,7 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
         <button className={primary} onClick={() => void newDraft()}><Plus size={16}/> 添加订阅</button>
       </div>
     </header>
-    <section className="mb-6 rounded-2xl border border-line bg-wash/40 p-4">
+    {!embedded&&<><section className="mb-6 rounded-2xl border border-line bg-wash/40 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><div className="flex items-center gap-2 font-medium text-ink"><Sparkles size={16}/> Agent 阅读助手</div><p className="mt-1 text-xs text-muted">直接检索、对比和总结订阅中的文章，也能与平台插件一起检索。</p></div>
         <div className="flex flex-wrap gap-2">
@@ -73,7 +74,7 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
         </div>
       </div>
     </section>
-    <SubscriptionDiscovery onAdded={()=>{void load();ctx.bump();}}/>
+    <SubscriptionDiscovery onAdded={()=>{void load();ctx.bump();}}/></>}
     {notice && <p role="status" className="mb-4 rounded-xl border border-line p-3 text-sm text-ink">{notice}</p>}
     {preview !== null && <section className="mb-6 rounded-2xl border border-line p-4">
       <h2 className="font-semibold text-ink">导入预览 · {preview.filter(s=>!s.existing).length} 个新订阅</h2>
@@ -98,13 +99,13 @@ export default function SourcesPage({ ctx }: { ctx: OutletCtx }) {
     {groups.map(group => <section key={group} className="mb-5">
       <h3 className="mb-2 text-xs font-medium text-muted">{group || "未分组"}</h3>
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
-        {sources.filter(s=>s.group_name===group).map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex min-w-0 flex-1 items-start gap-3"><div className="rounded-xl bg-orange-500/10 p-2 text-orange-500"><Rss size={19}/></div><div className="min-w-0">
+        {sources.filter(s=>s.group_name===group).map(s=><div key={s.id} className="flex flex-col items-stretch gap-3 p-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex min-w-0 items-start gap-3 md:flex-1"><div className="rounded-xl bg-orange-500/10 p-2 text-orange-500"><Rss size={19}/></div><div className="min-w-0">
             <Link className="block truncate font-medium text-ink hover:underline" to={"/?p=rss&source="+s.id}>{s.title}</Link>
             <p className="mt-1 text-xs text-muted">{s.count} 条 · {s.enabled ? (s.last_success ? "更新于 "+new Date(s.last_success*1000).toLocaleString() : "尚未刷新") : "已停用"}</p>
             {s.error && <p className="mt-1 text-xs text-red-500">{s.error}</p>}
           </div></div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex shrink-0 flex-wrap gap-1.5">
             <button className={button} onClick={()=>ask("整理指定 RSS 订阅（source_id "+s.id+"）近一周的文章，附出处")}><Sparkles size={14}/> 问 Agent</button>
             <button className={button} disabled={!!busy || !s.enabled} onClick={()=>void perform(s.id,async()=>{const r=await postJSON<{ok:boolean;count:number;not_modified:boolean;error?:string}>("/api/rss/sources/"+s.id+"/refresh");setNotice(r.ok ? (r.not_modified ? "内容未变化" : "已读取 "+r.count+" 条内容") : (r.error || "刷新失败"));})}><RefreshCw size={14} className={busy===s.id?"animate-spin":""}/> 刷新</button>
             <button title="编辑" aria-label={"编辑 "+s.title} className={button} onClick={()=>{setDraft({...s,hub:"https://rsshub.app"});setEdit(s.id);setForm(true);}}><Pencil size={14}/></button>

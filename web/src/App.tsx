@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ShortcutHelp from "./components/ShortcutHelp";
 import Shell from "./layout/Shell";
@@ -13,12 +13,10 @@ import { loadItemPageComponent } from "./pages/itemPageLoader";
 // 冷点进来先 await 模块就位再起转场（见 pages/itemPageLoader.ts）。主包因此少了整个详情页。
 const ItemPage = lazy(loadItemPageComponent);
 
-const WorkbenchPage = lazy(() => import("./pages/WorkbenchPage"));
-const SourcesPage = lazy(() => import("./pages/SourcesPage"));
-const MarketPage = lazy(() => import("./pages/MarketPage"));
+const FollowingCenter = lazy(() => import("./pages/FollowingCenter"));
+const CollectionPage = lazy(() => import("./pages/CollectionPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AgentPage = lazy(() => import("./pages/AgentPage"));
-const FollowingPage = lazy(() => import("./pages/FollowingPage"));
 const AuthorPage = lazy(() => import("./pages/AuthorPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 import { AgentProvider } from "./agent/AgentProvider";
@@ -42,6 +40,11 @@ export interface AutoRefreshResult {
   failed: number;
   cooling: number;
   error?: string;
+}
+
+function LegacyWorkbench() {
+  const tab=new URLSearchParams(useLocation().search).get("tab");
+  return <Navigate replace to={tab==="memory"||tab==="drafts"?"/agent?view="+tab:"/following?tab="+(tab==="inbox"?"inbox":"tasks")}/>;
 }
 
 export interface OutletCtx {
@@ -478,16 +481,16 @@ export default function App() {
           >
             <Routes location={location}>
               <Route path="/" element={<FeedPage ctx={ctx} />} />
-              <Route path="/workbench" element={<WorkbenchPage ctx={ctx} />} />
-              <Route path="/sources" element={<SourcesPage ctx={ctx} />} />
-              <Route path="/following" element={<FollowingPage ctx={ctx} />} />
-              <Route path="/collect" element={<FollowingPage ctx={ctx} mode="collect" />} />
+              <Route path="/workbench" element={<LegacyWorkbench />} />
+              <Route path="/sources" element={<Navigate replace to="/settings?section=sources" />} />
+              <Route path="/following" element={<FollowingCenter ctx={ctx} />} />
+              <Route path="/collect" element={<CollectionPage ctx={ctx} />} />
               <Route path="/author/:platform/:accountId" element={<AuthorPage />} />
               <Route path="/item/:id" element={<ItemPage ctx={ctx} />} />
-              <Route path="/market" element={<MarketPage ctx={ctx} />} />
+              <Route path="/market" element={<Navigate replace to="/settings?section=sources&view=market" />} />
               <Route path="/settings" element={<SettingsPage ctx={ctx} />} />
-              <Route path="/agent" element={<AgentPage />} />
-              <Route path="/agent/:threadId" element={<AgentPage />} />
+              <Route path="/agent" element={<AgentPage ctx={ctx} />} />
+              <Route path="/agent/:threadId" element={<AgentPage ctx={ctx} />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

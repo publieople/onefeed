@@ -54,7 +54,7 @@ export function useShell(): Shell {
   );
   // 宽屏默认展开；窄屏默认收成图标轨 —— 先给内容列留够地方
   const [expanded, setExpanded] = useState(() =>
-    readFlag(LEFT_KEY, document.documentElement.clientWidth >= LEFT_FULL),
+    readFlag(LEFT_KEY, false),
   );
   const pinned = width >= RIGHT_PIN;
   // 右栏默认不占位：信息流要铺满中间，想开的时候自己按 `]`。

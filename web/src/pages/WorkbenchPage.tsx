@@ -34,8 +34,8 @@ function AISummaryCard({summary,entries}:{summary?:AISummary;entries:Entry[]}) {
  if(summary.status!=="ok")return <p className="mt-2 text-xs text-muted">{summary.status==="demo"?"离线演示不调用模型，已保留本地简报。":summary.status==="no_model"?"未配置模型，已保留本地简报。":summary.status==="error"?"AI 简报未完成，已保留本地简报。":""}</p>;
  return <div className="mt-3 rounded-xl border border-line bg-wash/40 p-3 text-sm text-ink"><p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted"><Sparkles size={13}/> AI 精炼（基于本次匹配内容）</p><p className="font-medium">{summary.headline}</p>{summary.points?.map((point,i)=><p key={i} className="mt-2 text-xs text-muted">{point.text} {point.sources.map(index=>entries[index-1]&&<Link className="underline" key={index} to={"/item/"+encodeURIComponent(entries[index-1].id)}>[{index}]</Link>)}</p>)}</div>;
 }
-export default function WorkbenchPage({ctx}:{ctx:OutletCtx}) {
- const [params,setParams]=useSearchParams();const tab=params.get("tab")||"tasks";
+export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;view?:"tasks"|"inbox"|"memory"|"drafts";embedded?:boolean}) {
+ const [params,setParams]=useSearchParams();const tab=view||params.get("tab")||"tasks";
  const [tasks,setTasks]=useState<Task[]>([]); const [sources,setSources]=useState<Source[]>([]);
  const [inbox,setInbox]=useState<{unread:number;notifications:Notification[]}>({unread:0,notifications:[]});
  const [memory,setMemory]=useState<{enabled:boolean;notes:Note[]}>({enabled:true,notes:[]});
@@ -47,13 +47,16 @@ export default function WorkbenchPage({ctx}:{ctx:OutletCtx}) {
  const [plugin,setPlugin]=useState({title:"",homepage:"",plugin_id:""});const [selectedDraft,setSelectedDraft]=useState<Draft|null>(null);
  const [validation,setValidation]=useState("");
  const agent=useAgentActions();
- const load=async()=>{const [t,n,m,d,s]=await Promise.all([
- getJSON<{tasks:Task[]}>("/api/watch/tasks"),getJSON<typeof inbox>("/api/watch/notifications"),
- getJSON<typeof memory>("/api/agent/memory"),getJSON<{drafts:Draft[]}>("/api/plugin-drafts"),
- getJSON<{sources:Source[]}>("/api/rss/sources?metadata_only=true")]);setTasks(t.tasks);setInbox(n);setMemory(m);setDrafts(d.drafts);setSources(s.sources);};
+ const load=async()=>{
+  if(!view||view==="tasks"||view==="inbox"){
+   const [t,n,s]=await Promise.all([getJSON<{tasks:Task[]}>("/api/watch/tasks"),getJSON<typeof inbox>("/api/watch/notifications"),getJSON<{sources:Source[]}>("/api/rss/sources?metadata_only=true")]);setTasks(t.tasks);setInbox(n);setSources(s.sources);
+  }
+  if(!view||view==="memory")setMemory(await getJSON<typeof memory>("/api/agent/memory"));
+  if(!view||view==="drafts")setDrafts((await getJSON<{drafts:Draft[]}>("/api/plugin-drafts")).drafts);
+ };
  useEffect(()=>{void load().catch(e=>setNotice(String(e)));const timer=window.setInterval(()=>void load().catch(()=>{}),4000);
  const refresh=()=>void load().catch(()=>{});window.addEventListener("onefeed:workbench-updated",refresh);
- return()=>{clearInterval(timer);window.removeEventListener("onefeed:workbench-updated",refresh);};},[]);
+ return()=>{clearInterval(timer);window.removeEventListener("onefeed:workbench-updated",refresh);};},[view]);
  const run=async(key:string,fn:()=>Promise<void>)=>{setBusy(key);setNotice("");try{await fn();await load();window.dispatchEvent(new CustomEvent("onefeed:watch-notifications"));}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{setBusy("");}};
  const del=async(path:string)=>{const result=await fetch(path,{method:"DELETE"});if(!result.ok){let message="删除失败";try{const x=await result.json();message=x.error?.message||x.detail?.message||message;}catch{}throw Error(message);}};
  const taskSubmit=(e:FormEvent)=>{e.preventDefault();void run("task-form",async()=>{const payload={...spec,terms:terms.split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean),confirm:true};
@@ -63,7 +66,8 @@ export default function WorkbenchPage({ctx}:{ctx:OutletCtx}) {
  const platformIds=[...new Set([...(ctx.health?.plugin_ids||[]),...(ctx.health?.platforms||[]).map(x=>x.platform)])].filter(p=>p!=="rss");
  const toggle=(array:string[],v:string)=>array.includes(v)?array.filter(x=>x!==v):[...array,v];
  const scope=(t:Task)=>[...t.platforms.map(p=>platform(p).label),...t.source_ids.map(id=>sources.find(s=>s.id===id)?.title||"已删除的订阅")].join("、")||"所有本地缓存";
- return <main className="mx-auto w-full max-w-5xl min-w-0 p-4 pb-24 md:p-8">
+ return <div className={embedded?"w-full min-w-0":"mx-auto w-full max-w-5xl min-w-0 p-4 pb-24 md:p-8"}>
+ {!embedded&&<>
  <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
   <div><div className="mb-2 flex items-center gap-2 text-xs text-muted"><Sparkles size={15}/> 信息 Agent</div><h1 className="text-2xl font-semibold text-ink">信息工作台</h1><p className="mt-2 text-sm text-muted">持续关注重要更新、接收本地简报、管理记忆与插件开发草稿。</p></div>
   <button className={primary} onClick={()=>agent.openWith("帮我创建一个定时关注任务：") }><Sparkles size={14}/> 让 Agent 帮我关注</button>
@@ -72,6 +76,7 @@ export default function WorkbenchPage({ctx}:{ctx:OutletCtx}) {
  <nav aria-label="工作台模块" className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-wash/30 p-1.5 sm:flex">
   {tabs.map(({id,name,Icon})=><button key={id} onClick={()=>setParams({tab:id})} className={"flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm "+(tab===id?"bg-paper font-medium text-ink shadow-sm":"text-muted hover:text-ink")}><Icon size={16}/>{name}{id==="inbox"&&inbox.unread>0&&<span className="rounded-full bg-solid px-1.5 text-xs text-solid-fg">{inbox.unread}</span>}</button>)}
  </nav>
+ </>}
  {notice&&<div role="status" className="mb-4 rounded-xl border border-line bg-paper p-3 text-sm text-ink">{notice}</div>}
  {tab==="tasks"&&<>
   <div className="mb-3 flex items-center justify-between"><div><h2 className="font-semibold text-ink">持续关注</h2><p className="text-xs text-muted">{tasks.filter(t=>t.enabled).length} 项启用 · 不依赖 AI 模型</p></div><button className={primary} onClick={()=>{setSpec(fresh());setTerms("");setEdit("");setForm(true);}}><Plus size={15}/> 新建任务</button></div>
@@ -142,5 +147,5 @@ export default function WorkbenchPage({ctx}:{ctx:OutletCtx}) {
   {validation&&<p role="status" className="mt-2 rounded-lg bg-wash p-2 text-xs text-muted">{validation}</p>}
   {Object.entries(selectedDraft.files||{}).map(([name,code])=><details key={name} className="mt-2 rounded-lg border border-line p-2"><summary className="cursor-pointer text-xs font-medium text-muted">{name}</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-ink">{code}</pre></details>)}</section>}
  </>}
- </main>;
+ </div>;
 }
