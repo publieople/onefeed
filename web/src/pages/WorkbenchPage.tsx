@@ -16,9 +16,9 @@ type Note={id:string;text:string;updated_at:number};
 type Source={id:string;title:string;group_name:string;enabled:boolean};
 type Draft={id:string;plugin_id:string;title:string;homepage:string;created_at:number;files?:Record<string,string>};
 const fresh=():Spec=>({title:"",terms:[],platforms:[],source_ids:[],interval_min:60,lookback_hours:24,refresh_rss:false,notify:true,ai_digest:false,enabled:true});
-const inp="w-full min-w-0 rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-orange-400/40";
-const btn="inline-flex items-center justify-center gap-1.5 rounded-full border border-line px-3 py-2 text-xs text-ink hover:bg-wash disabled:opacity-50";
-const primary="inline-flex items-center justify-center gap-1.5 rounded-full bg-solid px-4 py-2 text-xs text-solid-fg disabled:opacity-50";
+const inp="of-field w-full min-w-0 py-2 text-sm";
+const btn="of-button";
+const primary="of-primary";
 const when=(t:number)=>t?new Date(t*1000).toLocaleString():"尚未检查";
 const states:Record<string,string>={idle:"待检查",running:"检查中",done:"有新动态",no_updates:"无新动态",partial:"部分成功",error:"检查失败",cancelled:"已取消",interrupted:"运行中断"};
 const tabs=[{id:"tasks",name:"关注任务",Icon:Clock},{id:"inbox",name:"收件箱",Icon:Bell},{id:"memory",name:"记忆",Icon:Brain},{id:"drafts",name:"插件草稿",Icon:FileCode}];
@@ -80,7 +80,7 @@ export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;v
  {notice&&<div role="status" className="mb-4 rounded-xl border border-line bg-paper p-3 text-sm text-ink">{notice}</div>}
  {tab==="tasks"&&<>
   <div className="mb-3 flex items-center justify-between"><div><h2 className="font-semibold text-ink">持续关注</h2><p className="text-xs text-muted">{tasks.filter(t=>t.enabled).length} 项启用 · 不依赖 AI 模型</p></div><button className={primary} onClick={()=>{setSpec(fresh());setTerms("");setEdit("");setForm(true);}}><Plus size={15}/> 新建任务</button></div>
-  {form&&<form className="mb-5 grid gap-3 rounded-2xl border border-line p-4" onSubmit={taskSubmit}>
+  {form&&<form className="mb-5 grid gap-3 of-panel p-4" onSubmit={taskSubmit}>
    <h3 className="font-medium text-ink">{edit?"编辑关注任务":"新建关注任务"}</h3>
    <label className="grid gap-1 text-xs text-muted">任务名称<input required className={inp} value={spec.title} onChange={e=>setSpec({...spec,title:e.target.value})} placeholder="例如 AI 开源新项目"/></label>
    <label className="grid gap-1 text-xs text-muted">关键词（逗号分隔，任一命中）<input className={inp} value={terms} onChange={e=>setTerms(e.target.value)} placeholder="RSS, AI, 开源"/></label>
@@ -101,7 +101,7 @@ export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;v
    <div className="flex gap-2"><button className={primary} disabled={!!busy}>{edit?"保存任务":"确认创建任务"}</button><button type="button" className={btn} onClick={()=>setForm(false)}>取消</button></div>
   </form>}
   {!tasks.length&&!form&&<div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted"><Clock className="mx-auto mb-3"/>还没有关注任务。你可以手动创建，也可以让 Agent 提出任务并确认。</div>}
-  <div className="grid gap-3">{tasks.map(t=><section key={t.id} className="min-w-0 rounded-2xl border border-line p-4">
+  <div className="grid gap-3">{tasks.map(t=><section key={t.id} className="min-w-0 of-panel p-4">
     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h3 className="break-words font-medium text-ink">{t.title}</h3><p className="mt-1 text-xs text-muted">{t.terms.join("、")||"所有匹配内容"} · {scope(t)}</p><p className="mt-1 text-xs text-muted">每 {t.interval_min} 分钟 · {t.refresh_rss?"刷新指定 RSS":"仅缓存"} · {t.notify?"站内通知":"静默简报"} · {t.ai_digest?"AI 精炼":"不调用模型"}</p></div><span className="rounded-full bg-wash px-2.5 py-1 text-xs text-muted">{t.enabled?(states[t.state]||t.state):"已暂停"}</span></div>
     <div className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2"><span>上次检查：{when(t.last_attempt)}</span><span>下次检查：{t.enabled?when(t.next_due):"暂停"}</span></div>
     {t.error&&<p className="mt-2 text-xs text-orange-600">{t.error}</p>}
@@ -119,14 +119,14 @@ export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;v
  {tab==="inbox"&&<>
   <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-ink">站内通知 · {inbox.unread} 未读</h2><button className={btn} disabled={!inbox.unread||!!busy} onClick={()=>void run("read",async()=>{await postJSON("/api/watch/notifications/read",{});})}><Check size={14}/> 全部已读</button></div>
   {!inbox.notifications.length&&<div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">关注任务发现新动态时会出现在这里。</div>}
-  <div className="grid gap-3">{inbox.notifications.map(n=><section key={n.id} className="rounded-2xl border border-line p-4">
+  <div className="grid gap-3">{inbox.notifications.map(n=><section key={n.id} className="of-panel p-4">
    <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-medium text-ink">{!n.read_at&&<span className="mr-2 inline-block h-2 w-2 rounded-full bg-orange-500"/>}{n.title} · {n.count} 条新动态</h3><p className="mt-1 text-xs text-muted">{when(n.created_at)} · 关键词匹配，本地简报</p></div>
    <div className="flex gap-2">{!n.read_at&&<button className={btn} onClick={()=>void run(n.id,async()=>{await postJSON("/api/watch/notifications/read",{id:n.id});})}>标为已读</button>}<button className={btn} onClick={()=>agent.openWith("整理任务 "+n.title+"（task_id "+n.task_id+"）最新简报，附出处")}><Sparkles size={14}/> AI 整理</button></div></div>
    <AISummaryCard summary={n.ai_summary} entries={n.entries}/><Entries entries={n.entries}/>{n.count>n.entries.length&&<p className="mt-2 text-xs text-muted">展示前 {n.entries.length} 条高相关内容</p>}
   </section>)}</div>
  </>}
  {tab==="memory"&&<>
-  <div className="mb-4 rounded-2xl border border-line p-4"><div className="flex flex-wrap justify-between gap-2"><div><h2 className="font-semibold text-ink">用户记忆</h2><p className="mt-1 text-xs text-muted">只有你明确保存的信息会作为 Agent 上下文；删除后不再注入。记忆不能授予额外权限。</p></div>
+  <div className="mb-4 of-panel p-4"><div className="flex flex-wrap justify-between gap-2"><div><h2 className="font-semibold text-ink">用户记忆</h2><p className="mt-1 text-xs text-muted">只有你明确保存的信息会作为 Agent 上下文；删除后不再注入。记忆不能授予额外权限。</p></div>
   <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={memory.enabled} disabled={!!busy} onChange={e=>void run("memory",async()=>{await putJSON("/api/agent/memory/settings",{enabled:e.target.checked});})}/> 开启记忆</label></div>
   <form className="mt-4 grid gap-2" onSubmit={e=>{e.preventDefault();void run("note",async()=>{if(noteId)await putJSON("/api/agent/memory/"+noteId,{text:note,confirm:true});else await postJSON("/api/agent/memory",{text:note,confirm:true});setNote("");setNoteId("");});}}>
     <label className="grid gap-1 text-xs text-muted">记忆内容（1–600 字，不含凭据或私人地址）<textarea className={inp} value={note} maxLength={600} rows={3} required placeholder="例如：偏好看开源项目的发布公告，不要推荐纯广告内容" onChange={e=>setNote(e.target.value)}/></label>
@@ -135,7 +135,7 @@ export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;v
   <div className="grid gap-2">{memory.notes.map(n=><div key={n.id} className="flex flex-wrap justify-between gap-2 rounded-2xl border border-line p-3"><p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-ink">{n.text}</p><div className="flex gap-1.5"><button className={btn} onClick={()=>{setNote(n.text);setNoteId(n.id);}}><Pencil size={14}/> 编辑</button><button className={btn} onClick={()=>{if(window.confirm("删除这条记忆？"))void run(n.id,()=>del("/api/agent/memory/"+n.id));}}><Trash2 size={14}/> 删除</button></div></div>)}</div>
  </>}
  {tab==="drafts"&&<>
-  <form className="mb-5 grid gap-3 rounded-2xl border border-line p-4" onSubmit={e=>{e.preventDefault();void run("draft",async()=>{const d=await postJSON<Draft>("/api/plugin-drafts",{...plugin,confirm:true});setSelectedDraft(d);setValidation("");setPlugin({title:"",homepage:"",plugin_id:""});});}}>
+  <form className="mb-5 grid gap-3 of-panel p-4" onSubmit={e=>{e.preventDefault();void run("draft",async()=>{const d=await postJSON<Draft>("/api/plugin-drafts",{...plugin,confirm:true});setSelectedDraft(d);setValidation("");setPlugin({title:"",homepage:"",plugin_id:""});});}}>
    <h2 className="font-semibold text-ink">插件开发助手</h2><p className="text-xs text-muted">为没有 RSS 的公开网站生成离线、无权限的清单与 RawItem 测试草稿，供开发者审核。不会执行 JS、安装插件或真实采集。</p>
    <label className="grid gap-1 text-xs text-muted">插件名称<input required className={inp} value={plugin.title} onChange={e=>setPlugin({...plugin,title:e.target.value})}/></label>
    <label className="grid gap-1 text-xs text-muted">公开网站主页<input required className={inp} type="url" value={plugin.homepage} onChange={e=>setPlugin({...plugin,homepage:e.target.value})} placeholder="https://example.org/"/></label>
@@ -143,7 +143,7 @@ export default function WorkbenchPage({ctx,view,embedded=false}:{ctx:OutletCtx;v
    <div className="flex flex-wrap gap-2"><button className={primary} disabled={!!busy}><Plus size={14}/> 生成离线草稿</button><button className={btn} type="button" onClick={()=>agent.openWith("帮我寻找这个公开网站的 RSS 或 RSSHub 路由；如没有，提出一个离线插件草稿："+plugin.homepage)}><Sparkles size={14}/> 交给 Agent 调研</button></div>
   </form>
   <div className="grid gap-2">{drafts.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-3"><div className="min-w-0"><p className="font-medium text-ink">{d.title}</p><p className="break-all text-xs text-muted">{d.plugin_id} · {d.homepage}</p></div><div className="flex flex-wrap gap-1.5"><button className={btn} onClick={()=>void run(d.id,async()=>{setSelectedDraft(await getJSON<Draft>("/api/plugin-drafts/"+d.id));setValidation("");})}>查看草稿</button><a className={btn} href={"/api/plugin-drafts/"+d.id+"/download"}><Download size={14}/> ZIP</a><button className={btn} onClick={()=>{if(window.confirm("删除本地草稿？"))void run(d.id,async()=>{await del("/api/plugin-drafts/"+d.id);if(selectedDraft?.id===d.id)setSelectedDraft(null);});}}><Trash2 size={14}/> 删除</button></div></div>)}</div>
-  {selectedDraft&&<section className="mt-4 rounded-2xl border border-line p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-ink">{selectedDraft.title} · 源文件</h3><div className="flex gap-2"><button className={btn} onClick={()=>void run("verify",async()=>{const r=await postJSON<{note:string;manifest:string;raw_item:string}>("/api/plugin-drafts/"+selectedDraft.id+"/verify");setValidation(r.manifest+"；"+r.raw_item+"；"+r.note);})}>静态验证</button><a className={btn} href={"/api/plugin-drafts/"+selectedDraft.id+"/download"}>下载 ZIP</a><button className={btn} onClick={()=>setSelectedDraft(null)}>收起</button></div></div>
+  {selectedDraft&&<section className="mt-4 of-panel p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-ink">{selectedDraft.title} · 源文件</h3><div className="flex gap-2"><button className={btn} onClick={()=>void run("verify",async()=>{const r=await postJSON<{note:string;manifest:string;raw_item:string}>("/api/plugin-drafts/"+selectedDraft.id+"/verify");setValidation(r.manifest+"；"+r.raw_item+"；"+r.note);})}>静态验证</button><a className={btn} href={"/api/plugin-drafts/"+selectedDraft.id+"/download"}>下载 ZIP</a><button className={btn} onClick={()=>setSelectedDraft(null)}>收起</button></div></div>
   {validation&&<p role="status" className="mt-2 rounded-lg bg-wash p-2 text-xs text-muted">{validation}</p>}
   {Object.entries(selectedDraft.files||{}).map(([name,code])=><details key={name} className="mt-2 rounded-lg border border-line p-2"><summary className="cursor-pointer text-xs font-medium text-muted">{name}</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-ink">{code}</pre></details>)}</section>}
  </>}

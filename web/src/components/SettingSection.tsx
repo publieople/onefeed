@@ -23,12 +23,12 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 export default function SettingSection({ id, title, desc, summary, open, onToggle, children }: Props) {
   const reduce = useReducedMotion();
   return (
-    <section id={id} className="scroll-mt-24 overflow-hidden rounded-card border border-line bg-paper">
+    <section id={id} className="of-panel scroll-mt-24 overflow-hidden">
       <button
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={id+"-settings-panel"}
-        className="flex w-full items-center gap-3 px-4 py-4 sm:px-5 text-left hover:bg-wash/50"
+        className="flex w-full items-center gap-3 px-4 py-4 sm:px-5 text-left hover:bg-wash/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-3px]"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
@@ -42,7 +42,7 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
           aria-hidden
           animate={{ rotate: open ? 180 : 0 }}
           transition={{ duration: reduce ? 0 : 0.22, ease: EASE }}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-muted"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-wash text-muted"
         >
           <ChevronDown size={14} />
         </motion.span>

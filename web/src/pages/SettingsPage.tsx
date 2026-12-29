@@ -82,7 +82,7 @@ function NumberField({
         setDraft(String(next ?? value));
         if (next !== null && next !== value) onChange(next);
       }}
-      className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-3 text-[13px] outline-none focus:border-ink/40"
+      className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-3 text-[13px] outline-none focus:border-ink/40"
     />
   );
 }
@@ -562,19 +562,19 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
     }
   };
   return (
-    <div className="mx-auto max-w-6xl px-2 pb-28 pt-5 sm:px-4">
-      <header className="mb-6 flex flex-wrap justify-between items-start gap-3 border-b border-line pb-5">
-        <div><p className="text-[11px] text-muted">OneFeed / 偏好设置</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">设置</h1><p className="mt-2 text-sm text-muted">管理你的信息来源、Agent 和本地阅读体验。</p></div>
+    <div className="of-config mx-auto max-w-6xl pb-28 pt-6 sm:px-4">
+      <header className="mb-7 flex flex-wrap justify-between items-start gap-3">
+        <div><h1 className="of-page-heading">设置</h1><p className="of-page-caption">管理你的信息来源、Agent 和本地阅读体验。</p></div>
         {dirty&&<button type="button" disabled={saving} onClick={()=>void saveSettings()} className="inline-flex items-center gap-2 rounded-full bg-solid px-4 py-2 text-sm text-solid-fg"><Save size={14}/>保存改动</button>}
       </header>
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="设置分类" className="lg:sticky lg:top-[76px] lg:self-start grid grid-cols-2 gap-2 lg:flex lg:flex-col">
-          {CATEGORIES.map(c=><button key={c.id} type="button" aria-current={category===c.id?"page":undefined} onClick={()=>switchCategory(c.id)} className={"flex min-h-[64px] min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink "+(category===c.id?"border-line bg-wash text-ink":"border-transparent text-muted hover:bg-wash/60")}>
-            <c.icon size={19} className="shrink-0"/><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{c.label}</span><span className="mt-1 hidden text-[11px] leading-relaxed sm:block">{c.desc}</span></span>{category===c.id&&<ChevronRight size={15} className="hidden shrink-0 lg:block"/>}
+        <nav aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-panel bg-wash/65 p-1.5 lg:sticky lg:top-[76px] lg:self-start lg:flex lg:flex-col lg:p-2">
+          {CATEGORIES.map(c=><button key={c.id} type="button" aria-current={category===c.id?"page":undefined} onClick={()=>switchCategory(c.id)} className="of-setting-nav">
+            <c.icon size={18} className="shrink-0"/><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{c.label}</span><span className="mt-0.5 hidden text-[11px] leading-relaxed lg:block">{c.desc}</span></span>{category===c.id&&<ChevronRight size={15} className="hidden shrink-0 lg:block"/>}
           </button>)}
         </nav>
-        <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold tracking-tight">{current.label}</h2><p className="mt-1 text-sm text-muted">{current.desc}</p></div>{resetKeys.length>0&&<button type="button" onClick={()=>void resetCategory()} disabled={!form||!defaults} className="rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:bg-wash">恢复默认值</button>}</div>
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold tracking-tight">{current.label}</h2><p className="mt-1 text-sm text-muted">{current.desc}</p></div>{resetKeys.length>0&&<button type="button" onClick={()=>void resetCategory()} disabled={!form||!defaults} className="of-button">恢复默认值</button>}</div>
           {category==="sources"&&<>
             <SectionTabs tabs={SOURCE_VIEWS} value={sourceView} label="来源设置" onChange={v=>switchCategory("sources",v)}/>
             {sourceView==="subscriptions"&&<SourcesPage ctx={ctx} embedded/>}
@@ -600,7 +600,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                 const pending = login[id]?.state === "opened" || login[id]?.state === "waiting";
                 const isCli = Boolean(state?.cli);
                 return (
-                  <li key={id} className="rounded-lg border border-line px-3.5 py-3">
+                  <li key={id} className="rounded-group bg-wash/50 px-3.5 py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="h-[7px] w-[7px] rounded-full" style={{ background: platform(id).tint }} />
                       <span className="text-[13px] font-medium">{platform(id).label}</span>
@@ -610,7 +610,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                         {isCli ? (
                           <button
                             onClick={() => void copy(state?.command || "bili login", "命令")}
-                            className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-ink"
+                            className="flex h-7 items-center gap-1 rounded-full bg-wash px-2 text-[12px] text-muted hover:text-ink"
                           >
                             <Copy size={11} />
                             复制 bili login
@@ -627,7 +627,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                             </button>
                             <button
                               onClick={() => void checkLogin(id)}
-                              className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-ink"
+                              className="flex h-7 items-center gap-1 rounded-full bg-wash px-2 text-[12px] text-muted hover:text-ink"
                             >
                               <RefreshCw size={11} className={pending ? "animate-spin" : ""} />
                               我已完成登录
@@ -636,7 +636,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                               onClick={() => void checkProbe(id)}
                               disabled={Boolean(probing[id])}
                               title="真的去平台问一次登录态是否还有效（会开一次无头浏览器）"
-                              className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-ink disabled:opacity-50"
+                              className="flex h-7 items-center gap-1 rounded-full bg-wash px-2 text-[12px] text-muted hover:text-ink disabled:opacity-50"
                             >
                               <RefreshCw size={11} className={probing[id] ? "animate-spin" : ""} />
                               {probing[id] ? "检查中…" : "检查登录"}
@@ -644,7 +644,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                             {state?.state === "available" ? (
                               <button
                                 onClick={() => void logout(id)}
-                                className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-red-600"
+                                className="flex h-7 items-center gap-1 rounded-full bg-wash px-2 text-[12px] text-muted hover:text-red-600"
                               >
                                 <LogOut size={11} />
                                 退出
@@ -731,14 +731,14 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
               {!installed.length ? <li className="py-3 text-[13px] text-muted">还没装插件，去市场挑两个。</li> : null}
             </ul>
             {plugins?.errors?.length ? <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-300">有插件加载失败：{plugins.errors.join("；")}</p> : null}
-          </SettingSection><section className="rounded-card border border-line bg-paper p-5 space-y-4">
+          </SettingSection><section className="of-panel p-5 space-y-4">
 <h3 className="font-semibold">插件配置</h3>{form&&<><label className="block">
                   <span className="text-[13px] font-medium">插件目录</span>
                   <input
                     value={form.plugins_dir}
                     onChange={(e) => setForm({ ...form, plugins_dir: e.target.value })}
                     placeholder={resolved?.plugins_dir ?? ""}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-3 font-mono text-[12px] outline-none focus:border-ink/40"
+                    className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-3 font-mono text-[12px] outline-none focus:border-ink/40"
                   />
                   <span className="mt-1 block text-[11px] text-fade">留空用默认目录</span>
                 </label>
@@ -748,10 +748,10 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     value={form.registry_url}
                     onChange={(e) => setForm({ ...form, registry_url: e.target.value })}
                     placeholder={resolved?.registry_url ?? ""}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-3 font-mono text-[12px] outline-none focus:border-ink/40"
+                    className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-3 font-mono text-[12px] outline-none focus:border-ink/40"
                   />
                   <span className="mt-1 block text-[11px] text-fade">留空用默认订阅源</span>
-                </label><label className="flex items-start gap-2.5 rounded-lg border border-line px-3.5 py-3">
+                </label><label className="flex items-start gap-2.5 rounded-group bg-wash/50 px-3.5 py-3">
                   <input
                     type="checkbox"
                     checked={form.auto_update}
@@ -796,7 +796,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   onChange={(next) => setForm({ ...form, ai_providers: next })}
                   status={ai}
                 />
-                <div className="rounded-lg border border-line px-3.5 py-3">
+                <div className="rounded-group bg-wash/50 px-3.5 py-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="text-[13px] font-medium">默认总结粒度</span>
                     <span className="text-[11px] text-fade">详情页里还能逐条临时改</span>
@@ -836,13 +836,13 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   </p>
                 </div>
 
-<div className="rounded-lg border border-line p-3.5 space-y-3">
+<div className="rounded-group bg-wash/50 p-3.5 space-y-3">
 <h3 className="text-sm font-semibold">Agent 能力</h3>
 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.ai_agent??true} onChange={e=>setForm({...form,ai_agent:e.target.checked})}/> 启用 Agent</label>
 <label className="block text-sm">单轮最大工具调用次数<NumberField value={form.ai_agent_max_tools??10} min={1} max={12} onChange={next=>setForm({...form,ai_agent_max_tools:next})}/></label>
 <Link to="/agent?view=memory" className="text-xs underline text-muted">查看与管理 Agent 记忆</Link>
 </div>
-<label className="flex items-start gap-2.5 rounded-lg border border-line px-3.5 py-3">
+<label className="flex items-start gap-2.5 rounded-group bg-wash/50 px-3.5 py-3">
                   <input
                     type="checkbox"
                     checked={form.agent_auto_pull}
@@ -856,7 +856,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     </span>
                   </span>
                 </label>
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line px-3.5 py-3">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-group bg-wash/50 px-3.5 py-3">
                   <input
                     type="checkbox"
                     checked={form.vision_summary}
@@ -871,7 +871,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   </span>
                 </label>
                 <div className="flex items-center gap-2">
-                  <button onClick={() => void clearKeys()} className="ml-auto h-8 rounded-lg border border-line px-3 text-[12px] text-muted hover:text-ink">
+                  <button onClick={() => void clearKeys()} className="ml-auto h-8 rounded-full bg-wash px-3 text-[12px] text-muted hover:text-ink">
                     清除所有 key
                   </button>
                 </div>
@@ -901,7 +901,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     (e) => e.kind === "action" && e.undo_token && UNDO_TEXT[e.name],
                   );
                   return (
-                    <li key={run.id} className="rounded-lg border border-line px-3.5 py-3">
+                    <li key={run.id} className="rounded-group bg-wash/50 px-3.5 py-3">
                       <div className="flex flex-wrap items-baseline gap-2">
                         <span className="text-[11px] text-fade">{timeAgo(run.created_at)}</span>
                         <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{run.input || "（空指令）"}</span>
@@ -919,7 +919,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                               key={e.seq}
                               onClick={() => void undo(e.undo_token as string, UNDO_TEXT[e.name])}
                               title={e.name === "export_markdown" ? String(e.data?.path ?? "") : undefined}
-                              className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-red-600"
+                              className="flex h-7 items-center gap-1 rounded-full bg-wash px-2 text-[12px] text-muted hover:text-red-600"
                             >
                               <RotateCcw size={11} />
                               {UNDO_TEXT[e.name]}
@@ -933,20 +933,20 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
               </ul>
             )}
           </SettingSection></>}
-          {category==="appearance"&&<><section className="rounded-card border border-line bg-paper p-5 space-y-4">
+          {category==="appearance"&&<><section className="of-panel p-5 space-y-4">
   <div><h3 className="font-semibold">主题</h3><p className="mt-1 text-xs text-muted">选择明亮或深色外观，立即生效。</p></div>
   <div className="grid grid-cols-2 gap-3">
-    {([{id:"light",name:"明亮",icon:Sun},{id:"dark",name:"深色",icon:Moon}] as const).map(t=><button key={t.id} type="button" aria-pressed={theme===t.id} onClick={()=>changeTheme(t.id)} className={"rounded-xl border p-3 text-left "+(theme===t.id?"border-ink bg-wash":"border-line hover:bg-wash")}><t.icon size={19}/><span className="mt-2 block text-sm font-medium">{t.name}</span></button>)}
+    {([{id:"light",name:"明亮",icon:Sun},{id:"dark",name:"深色",icon:Moon}] as const).map(t=><button key={t.id} type="button" aria-pressed={theme===t.id} onClick={()=>changeTheme(t.id)} className={"rounded-group border p-4 text-left "+(theme===t.id?"border-transparent bg-selection text-selection-fg":"border-line hover:bg-wash")}><t.icon size={19}/><span className="mt-2 block text-sm font-medium">{t.name}</span></button>)}
   </div>
 </section>
-<section className="rounded-card border border-line bg-paper p-5 space-y-4">
+<section className="of-panel p-5 space-y-4">
   <div><h3 className="font-semibold">阅读偏好</h3><p className="mt-1 text-xs text-muted">新打开信息流或关注列表时采用。</p></div>
   {form&&<div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="block">
                     <span className="text-[13px] font-medium">默认排序</span>
                     <select
                       value={form.default_sort}
                       onChange={(e) => setForm({ ...form, default_sort: e.target.value })}
-                      className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-2.5 text-[13px] outline-none focus:border-ink/40"
+                      className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-2.5 text-[13px] outline-none focus:border-ink/40"
                     >
                       {(ctx.settings?.sorts ?? ["freshness", "engagement"]).map((s) => (
                         <option key={s} value={s}>
@@ -967,7 +967,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   <select
                     value={form.following_layout ?? "list"}
                     onChange={(e) => setForm({ ...form, following_layout: e.target.value })}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-2.5 text-[13px] outline-none focus:border-ink/40"
+                    className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-2.5 text-[13px] outline-none focus:border-ink/40"
                   >
                     <option value="list">列表 · 按日期</option>
                     <option value="timeline">时间线 · 按作者</option>
@@ -1013,11 +1013,11 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
               </div>
             </dl>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button onClick={ctx.refresh} className="flex h-9 items-center gap-1.5 rounded-lg bg-solid px-3.5 text-[13px] text-solid-fg">
+              <button onClick={ctx.refresh} className="flex h-9 items-center gap-1.5 rounded-full bg-solid px-3.5 text-[13px] text-solid-fg">
                 <RefreshCw size={13} />
                 现在刷新一轮
               </button>
-              <button onClick={() => void load()} className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] text-muted hover:text-ink">
+              <button onClick={() => void load()} className="flex h-9 items-center gap-1.5 rounded-full bg-wash px-3.5 text-[13px] text-muted hover:text-ink">
                 重新检查
               </button>
               <button
@@ -1031,7 +1031,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     )
                     .finally(() => setUpdateBusy(false));
                 }}
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] text-muted hover:text-ink disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-full bg-wash px-3.5 text-[13px] text-muted hover:text-ink disabled:opacity-50"
               >
                 {updateBusy ? "检查中…" : "检查更新"}
               </button>
@@ -1057,7 +1057,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                 )}
               </div>
             ) : null}
-          </SettingSection><section className="rounded-card border border-line bg-paper p-5 space-y-4">
+          </SettingSection><section className="of-panel p-5 space-y-4">
   <div><h3 className="font-semibold">采集与保留</h3><p className="mt-1 text-xs text-muted">控制刷新频率与本地数据保留时间。</p></div>
   {form&&<><div className="grid grid-cols-2 gap-4"><label className="block">
                     <span className="text-[13px] font-medium">每平台每轮条数</span>
@@ -1075,7 +1075,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                       max={365}
                       onChange={(next) => setForm({ ...form, prune_days: next })}
                     />
-                  </label></div><div className="rounded-lg border border-line px-3.5 py-3">
+                  </label></div><div className="rounded-group bg-wash/50 px-3.5 py-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="text-[13px] font-medium">平台抓取间隔</span>
                     <span className="text-[11px] text-fade">单位：分钟 · 0 = 不限制</span>
@@ -1105,7 +1105,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                               platform_intervals: { ...form.platform_intervals, [p.id]: minutes * 60 },
                             });
                           }}
-                          className="mt-1.5 h-9 w-full rounded-lg border border-line bg-paper px-3 text-[13px] outline-none focus:border-ink/40"
+                          className="of-field mt-1.5 h-9 w-full border border-line bg-paper px-3 text-[13px] outline-none focus:border-ink/40"
                         />
                       </label>
                     ))}
@@ -1130,7 +1130,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                   <button
                     onClick={() => void saveSettings()}
                     disabled={saving}
-                    className="ml-auto flex h-8 items-center gap-1.5 rounded-lg bg-solid px-3 text-[13px] text-solid-fg disabled:opacity-60"
+                    className="ml-auto flex h-8 items-center gap-1.5 rounded-full bg-solid px-3 text-[13px] text-solid-fg disabled:opacity-60"
                   >
                     <Save size={12} />
                     {saving ? "保存中…" : "保存"}
@@ -1139,7 +1139,7 @@ export default function SettingsPage({ ctx }: { ctx: OutletCtx }) {
                     onClick={() => {
                       if (baseline) setForm(JSON.parse(baseline) as SettingsValues);
                     }}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 text-[12px] text-muted hover:text-ink"
+                    className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 text-[12px] text-muted hover:text-ink"
                   >
                     <RotateCcw size={12} />
                     放弃

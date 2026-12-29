@@ -686,7 +686,7 @@ export default function FeedPage({ ctx }: Props) {
 
       {(sourceId || selected.includes("rss")) && <div className="mt-3 flex items-center gap-2 text-xs text-muted">
         <label htmlFor="rss-source">订阅来源</label>
-        <select id="rss-source" className="rounded-lg border border-line bg-paper px-3 py-2 text-ink" value={sourceId} onChange={e=>patch({sourceId:e.target.value,platforms:["rss"]})}>
+        <select id="rss-source" className="of-field" value={sourceId} onChange={e=>patch({sourceId:e.target.value,platforms:["rss"]})}>
           <option value="">全部 RSS</option>
           {rssSources.map(s=><option key={s.id} value={s.id}>{s.group_name ? s.group_name+" / " : ""}{s.title}</option>)}
           {sourceId && !rssSources.some(s=>s.id===sourceId) && <option value={sourceId}>指定订阅（历史记录）</option>}
@@ -849,7 +849,7 @@ export default function FeedPage({ ctx }: Props) {
           {savedOnly ? (
             <button
               onClick={() => patch({ saved: false })}
-              className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg"
+              className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg"
             >
               看全部内容
             </button>
@@ -862,7 +862,7 @@ export default function FeedPage({ ctx }: Props) {
             // 空态给的动作要和原因对上：筛选出 0 条时，刷新不会让结果出现，清条件才会
             <button
               onClick={() => patch({ platforms: [], keyword: "", range: "all", sort: "", saved: false })}
-              className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg"
+              className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg"
             >
               清空筛选条件
             </button>
@@ -885,7 +885,7 @@ export default function FeedPage({ ctx }: Props) {
                 </li>
                 <li>3. 回来点下面的「现在刷新一轮」</li>
               </ol>
-              <button onClick={ctx.refresh} className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg">
+              <button onClick={ctx.refresh} className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg">
                 现在刷新一轮
               </button>
             </>

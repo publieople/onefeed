@@ -6,7 +6,7 @@
 :root {
   --c-ink: 26 26 26;
   --c-muted: 87 83 75;
-  --c-fade: 139 133 120;
+  --c-fade: 114 107 94;
   --c-line: 230 224 212;
   --c-paper: 253 251 247;
   --c-card: 255 254 251;
@@ -15,6 +15,12 @@
   --c-solid-fg: 255 255 255;
   /* 强调色只给星标、收藏心形、当前项，不做大面积色块 */
   --c-accent: 180 83 9;
+  /* 选中态：从原赭色向纸面混合，专用于导航、切换组和选择项。 */
+  --c-selection: 238 226 205;
+  --c-selection-fg: 88 51 20;
+  --radius-card: 14px;
+  --radius-group: 20px;
+  --radius-panel: 26px;
   /* 危险动作（删插件、清 key）：亮色下压深一点，别用刺眼的纯红 */
   --c-danger: 185 40 46;
   --c-danger-fg: 255 255 255;
@@ -27,7 +33,7 @@
 html.dark {
   --c-ink: 236 231 220;
   --c-muted: 179 171 157;
-  --c-fade: 133 126 114;
+  --c-fade: 157 149 136;
   --c-line: 44 42 37;
   --c-paper: 20 18 15;
   --c-card: 26 24 21;
@@ -35,6 +41,8 @@ html.dark {
   --c-solid: 236 231 220;
   --c-solid-fg: 20 18 15;
   --c-accent: 224 164 92;
+  --c-selection: 74 53 33;
+  --c-selection-fg: 250 220 180;
   /* 暗色下加深底反而看不清，往上提一档 */
   --c-danger: 214 66 74;
   --c-danger-fg: 255 255 255;
@@ -800,4 +808,47 @@ html.theme-vt [data-vt="topbar"] {
   position: absolute;
   inset: -4px;
   border-radius: inherit;
+}
+
+/* OneFeed Expressive: reusable semantic surfaces, not universal rounding.
+   Content cards retain moderate radius; only discrete choices/actions are capsules. */
+@layer components {
+  .of-segmented {
+    @apply inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-full bg-wash/80 p-1;
+  }
+  .of-choice {
+    @apply relative inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-muted font-medium transition-colors;
+  }
+  .of-choice:hover { background: rgb(var(--c-card) / .62); color: rgb(var(--c-ink)); }
+  .of-choice[aria-current="page"], .of-choice[aria-pressed="true"] {
+    background: rgb(var(--c-selection));
+    color: rgb(var(--c-selection-fg));
+  }
+  .of-choice:focus-visible, .of-setting-nav:focus-visible, .of-button:focus-visible,
+  .of-primary:focus-visible, .of-icon-button:focus-visible, .of-field:focus-visible {
+    outline: 2px solid rgb(var(--c-accent));
+    outline-offset: 2px;
+  }
+  .of-panel { @apply rounded-panel bg-card border border-line/75; }
+  .of-group { @apply rounded-group bg-card divide-y divide-line/70 overflow-hidden; }
+  .of-button { @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-wash px-3.5 text-[13px] font-medium text-ink transition hover:bg-line disabled:opacity-50; }
+  .of-icon-button { @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-wash hover:text-ink disabled:opacity-50; }
+  .of-primary { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-solid px-4 text-[13px] font-medium text-solid-fg transition hover:opacity-90 disabled:opacity-50; }
+  .of-field { @apply min-h-10 max-w-full rounded-full border border-line bg-wash/45 px-3.5 text-ink; }
+  .of-setting-nav { @apply flex min-w-0 min-h-[52px] w-full items-center gap-2.5 rounded-full px-3.5 py-2 text-left text-muted transition-colors hover:bg-wash; }
+  .of-setting-nav[aria-current="page"] { background: rgb(var(--c-selection)); color: rgb(var(--c-selection-fg)); }
+  .of-page-heading { @apply font-display text-[26px] sm:text-[30px] leading-tight font-semibold tracking-tight text-ink; }
+  .of-page-caption { @apply mt-1.5 max-w-prose text-[13px] leading-relaxed text-muted; }
+  .of-config input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .of-config select {
+    border-radius: 999px;
+    min-height: 40px;
+    background-color: rgb(var(--c-wash) / .52);
+    padding-inline: 14px;
+  }
+  .of-config input[type="checkbox"], .of-config input[type="radio"] { accent-color: rgb(var(--c-accent)); }
+  .of-config input:focus-visible, .of-config select:focus-visible { outline: 2px solid rgb(var(--c-accent)); outline-offset: 2px; }
+}
+@media (max-width: 639px) {
+  .of-segmented { flex-wrap: nowrap; }
+  .of-button, .of-primary { min-height: 44px; }
 }

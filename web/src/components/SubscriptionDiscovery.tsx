@@ -8,9 +8,9 @@ type Config={ web_search_url:string;web_search_private:boolean;rsshub_url:string
 type Candidate={id:string;title:string;url:string;count:number;kind:string;demo?:boolean;evidence:Record<string,string>};
 type Route={id:string;platform:string;name:string;template:string;derived_path:string|null;parameters:Record<string,string>;require_config:boolean};
 type Result={title:string;url:string;snippet:string};
-const input="w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-orange-400/60";
-const btn="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-xs text-ink hover:bg-wash disabled:opacity-50";
-const primary="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs text-paper disabled:opacity-50";
+const input="of-field w-full py-2 text-sm";
+const btn="of-button";
+const primary="of-primary";
 
 export default function SubscriptionDiscovery({onAdded,mode="full",onAsk}:{onAdded:()=>void;mode?:"full"|"search"|"config";onAsk?:(text:string)=>void}) {
  const [query,setQuery]=useState(""); const [busy,setBusy]=useState(""); const [message,setMessage]=useState("");
@@ -38,7 +38,7 @@ export default function SubscriptionDiscovery({onAdded,mode="full",onAsk}:{onAdd
    try{const r=await postJSON<{results:Result[];provider:string}>("/api/rss/discovery/search",{query:q});setResults(r.results);setProvider(r.provider);}
    catch(e){setMessage(e instanceof Error?e.message:String(e));}
  });
- return <section className="mb-6 rounded-2xl border border-line bg-paper p-4">
+ return <section className="of-panel mb-6 p-4 sm:p-5">
    <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="flex items-center gap-2 font-semibold text-ink">{mode==="config"?<Settings size={17}/>:<Search size={17}/>} {mode==="config"?"搜索与 RSSHub":"发现来源"}</h2><p className="mt-1 text-xs text-muted">{mode==="config"?"配置 Agent 联网搜索服务和 RSSHub 实例，默认不使用未授权的私网服务。":"输入公开网站、平台或博主名称，查找原生 Feed 和官方 RSSHub 路由。"}</p></div>
       {mode==="search"?<Link to="/settings?section=sources&view=connections" className={btn}><Settings size={14}/> 搜索与 RSSHub 设置</Link>:mode==="full"?<button className={btn} onClick={()=>setOpenConfig(!openConfig)}><Settings size={14}/> 搜索与 RSSHub 设置</button>:null}

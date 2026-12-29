@@ -444,7 +444,7 @@ export default function FollowingPage({ ctx, mode = "following", embedded = fals
     <div className={embedded?"min-w-0":"pb-28 pt-6"}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          {embedded?<h2 className="font-display text-[17px] font-semibold tracking-tight">{isCollect?"平台收藏":tab==="accounts"?"关注的人":"关注动态"}</h2>:<h1 className="font-display text-[22px] font-semibold tracking-tight">{isCollect ? "收藏" : "关注"}</h1>}
+          {embedded?<h2 className="text-lg font-semibold tracking-tight">{isCollect?"平台收藏":tab==="accounts"?"关注的人":"关注动态"}</h2>:<h1 className="font-display text-[22px] font-semibold tracking-tight">{isCollect ? "收藏" : "关注"}</h1>}
           <p className="mt-1 text-[12px] text-muted">
             {tab === "feed" ? (
               <>
@@ -480,7 +480,7 @@ export default function FollowingPage({ ctx, mode = "following", embedded = fals
           <button
             onClick={() => void refresh(false)}
             disabled={running}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-solid px-3.5 text-[13px] font-medium text-solid-fg transition disabled:opacity-45"
+            className="flex h-9 items-center gap-1.5 rounded-full bg-solid px-3.5 text-[13px] font-medium text-solid-fg transition disabled:opacity-45"
           >
             <RefreshCw size={14} className={running ? "animate-spin" : ""} />
             {isCollect ? "同步收藏" : "同步关注"}

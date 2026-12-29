@@ -62,7 +62,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     // 单列时卡片能到 1140 宽，16:9 的封面会吃掉整整一屏；封顶 420 之后溢出裁掉，
     // 视觉上就是一块电影感的宽幅封面，而不是把下面的标题顶出视野
-    <div data-media className="relative w-full aspect-video max-h-[420px] overflow-hidden rounded-lg bg-wash">
+    <div data-media className="relative w-full aspect-video max-h-[420px] overflow-hidden rounded-[10px] bg-wash">
       {children}
     </div>
   );

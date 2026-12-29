@@ -79,16 +79,16 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
           </span>
         </NavLink>
         {/* 四个核心区域；设置是全局工具，而不是第五个内容入口。 */}
-        <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center gap-0.5 whitespace-nowrap sm:gap-1">
+        <nav aria-label="主导航" className="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap"><div className="of-segmented w-fit">
           {[
             {to:"/",name:"信息流",end:true},
             {to:"/following",name:"关注列表",end:false},
             {to:"/agent",name:"Agent",end:false},
             {to:"/collect",name:"收藏",end:false},
-          ].map(item=><NavLink key={item.to} to={item.to} end={item.end} className={({isActive})=>"relative inline-flex h-10 shrink-0 items-center justify-center rounded-lg px-2 text-[12px] font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink sm:px-3 sm:text-[13px] "+(isActive?"bg-wash text-ink":"text-muted hover:bg-wash/60 hover:text-ink")}>
-             {item.name}{item.to==="/following"&&unread>0&&<span aria-label={unread+" 条未读简报"} className="absolute -right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-solid px-1 text-[10px] text-solid-fg">{unread>99?"99+":unread}</span>}
+          ].map(item=><NavLink key={item.to} to={item.to} end={item.end} className="of-choice h-9 shrink-0 px-2 text-[12px] sm:px-4 sm:text-[13px]">
+             {item.name}{item.to==="/following"&&unread>0&&<span aria-label={unread+" 条未读简报"} className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-solid px-1 text-[10px] text-solid-fg ring-2 ring-paper">{unread>99?"99+":unread}</span>}
           </NavLink>)}
-        </nav>
+        </div></nav>
         <div className="flex shrink-0 items-center gap-1">
           <div className="relative flex items-center">
             <RefreshProgress progress={progress} hint={hint} onRetry={onRetry} />
@@ -104,7 +104,7 @@ export default function TopBar({ health, progress, onRefresh, onRetry }: Props) 
             aria-label="设置"
             className={({ isActive }) =>
               "flex hit-44 h-9 w-9 items-center justify-center rounded-full transition hover:bg-wash " +
-              (isActive ? "bg-wash text-ink" : "text-muted")
+              (isActive ? "bg-selection text-selection-fg" : "text-muted")
             }
           >
             <Settings size={17} />

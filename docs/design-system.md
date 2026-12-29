@@ -1,0 +1,54 @@
+# OneFeed 设计规范 · Paper / Expressive
+
+**定位**：用户每天打开的阅读器与信息 Agent，而非管理后台。延续已由用户选择的 T1「纸上」主题（[原主题记录](theme-t1-2026-11-21.md)）；用 Material 3 Expressive 的容器、形状和视觉分组原则完善交互，不采用 Android 默认品牌色，也不引入组件库或复制移动端系统界面。
+
+## 依据
+- 对照 `origin/main` `2248686` 的实际浏览器页面、原 `TopBar` 圆角选择组、`theme.css` 色板、Feed 筛选胶囊和详情排版。旧版内容卡 6px 是有意的纸质编辑排版；今后以 14px 温和圆角维持密度。
+- [Material 3 Shape](https://m3.material.io/styles/shape/overview-principles)：让形状表达状态、重要性与层级，避免无意义地同时使用大量形状。
+- [Material 3 Button groups](https://m3.material.io/components/button-groups/specs)、[Buttons](https://m3.material.io/components/buttons/overview/)：以圆润的按钮选择组表达互斥视图；分离主操作、次级操作和筛选。
+- [Google Design: Expressive Design research](https://design.google/library/expressive-material-design-google-research)：以视觉包含和分组提升任务识别，不牺牲核心操作。
+
+## Token
+实现统一在 `web/src/theme.css` 与 `web/tailwind.config.js`。亮／暗主题使用同语义 token；不直接写十六进制颜色、不把平台品牌色用于主导航。
+
+| 语义 | Light | Dark | 用法 |
+|---|---|---|---|
+| paper | #FDFBF7 | #14120F | 全局暖纸 |
+| card | #FFFEFB | #1A1815 | 阅读/独立操作容器 |
+| wash | #F4EFE4 | #1F1D19 | 分组底、弱按钮、轻层次 |
+| ink | #1A1A1A | #ECE7DC | 正文 |
+| muted | #57534B | #B3AB9D | 次级 |
+| fade | #726B5E | #9D9588 | 日期、数值、说明，可读 |
+| selection | #EEE2CD | #4A3521 | 选中胶囊 |
+| selection-fg | #583314 | #FADCB4 | 选中标签 |
+| accent | #B45309 | #E0A45C | 收藏、关注、焦点、状态 |
+| solid / solid-fg | #1C1C1C / #FFFFFF | #ECE7DC / #14120F | 每个区域的核心 CTA |
+
+纸面正文对比度约 16.84:1 / 15.16:1；次级时间颜色 5.10:1 / 6.31:1；选择态文字 8.64:1 / 8.76:1（WCAG 相对亮度计算）。避免用淡色承担关键文字。
+
+## 形状、容器与控件
+- **满圆角**：主导航、二级视图/排序/筛选选择组、独立命令按钮、状态标签、检索栏、单行输入和 Agent composer。用 `of-segmented` + `of-choice`，以色调和形状表示选中且提供 `aria-current`；主 CTA 用 `of-primary`，普通动作 `of-button`，单行输入 `of-field`。
+- **14px 卡片**（`rounded-card`）：内容条目、弹出组件；媒体剪裁约 10px。内容密度比装饰重要。
+- **20px 分组**（`rounded-group`、`of-group`）：列表行集合，细分隔线放在内部，不给每行独立描边；小型选项卡。
+- **26px 面板**（`rounded-panel`、`of-panel`）：对话、独立设置组、表单/状态，不为每个段落套面板。可聚合、应聚合的设置用清晰的标题和分组列表。
+- 外观侧栏 `of-setting-nav`：使用一致的选中胶囊与图标；移动端采用相同的两列分组而非隐藏。
+- 控件之间 4–8px，内容内 12–20px，页面区块 20–28px；高度不一致的控件不要堆成复杂栅格。页面主标题 26–30px、区块标题 17–20px、常用标签/说明 12–14px、正文 14px 起。阅读文章的宋体标题与无衬线正文延续 T1。
+- 色差/描边优先于投影，只在必须强调浮层时使用 `shadow-pop`。禁止重复的大边框、每组动作全部主色、无意义渐变、纯黑背景和任意硬编码圆角。
+- 一屏的核心操作清晰可辨。其他操作使用低权重的胶囊/分组按钮；删除等从现有确认流程进入。选择状态需同时有可访问语义，不能只靠颜色。
+- 桌面/390px 皆支持键盘焦点、触控（主控件至少 40–44px、已有紧凑工具图标 `hit-44`）、对比度、高 DPI 和 reduced-motion；动效只强化反馈，保持既有渐入/主题过渡，避免引起无必要回流。
+
+## 页面规则
+- 仍只有 4 个主入口；主导航四项共同胶囊，设置齿轮独立。二级视图不再画贯穿页面的厚边框，选中项以暖色胶囊显示。
+- 信息流保留原信息密度、原始筛选组合及编辑式内容标题。
+- 关注与收藏用相同视图选择组、列表与卡片；对话以 Agent 为中心，有快捷指令/历史，功能页不用重复浮动入口。
+- 设置以四个分类归纳：订阅与来源、模型与 Agent、外观与偏好、高级与数据；分类和二级标签统一选中胶囊，订阅集中成分组列表，辅助动作色调一致。
+
+## 实际浏览器设计证据
+
+这些截屏取自隔离演示数据，而非设计稿或生产账号。
+
+- [原版信息流与新版（真实 UI）](images/2026-12-29-feed-expressive-before-after.webp)
+- [上一次设置重设计与本次视觉修正版](images/2026-12-29-settings-expressive-before-after.webp)
+- [手机 Agent 和首屏输入条](images/2026-12-29-expressive-390-light-agent.webp)
+- [手机深色设置](images/2026-12-29-expressive-390-dark-settings.webp)
+- [桌面深色外观设置](images/2026-12-29-expressive-1440-dark-appearance.webp)
