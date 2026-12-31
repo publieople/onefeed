@@ -17,13 +17,16 @@ def read(rel: str) -> str:
 def test_left_rail_expands_in_place_instead_of_covering_the_page():
     hook = read("web/src/layout/useShell.ts")
     shell = read("web/src/layout/Shell.tsx")
-    # 浮层那套机制整体删掉：state / 全屏遮罩 / Esc 作用域都不该再出现
-    assert "leftDrawer" not in hook and "leftDrawer" not in shell
-    assert "setLeftDrawer" not in shell
+    # 桌面仍然在栅格内伸缩；仅无法放下图标轨的窄屏可通过全球统一入口打开同一工作台。
+    assert 'const mobile = shell.left === "hidden"' in shell
+    assert "const leftDrawer = mobile && mobileLeftOpen" in shell
+    assert "focusPage" not in shell
     assert 'export type LeftLayout = "full" | "rail" | "hidden";' in hook
     assert 'width >= LEFT_RAIL ? (expanded ? "full" : "rail") : "hidden"' in hook
     # 图标轨上点展开 = 同一列变宽（走同一个 toggle），不是开一层盖住页面的东西
-    assert "<AgentSidebar collapsed onExpand={shell.toggleLeft}" in shell
+    assert shell.count("<AgentSidebar ") == 1
+    assert "collapsed={!mobile&&shell.left===\"rail\"}" in shell
+    assert "width:leftW,x:0" in shell
     collapsed = read("web/src/agent/AgentSidebar.tsx")
     assert "drawer" not in collapsed, "侧栏只剩钉住/图标轨两种形态"
 

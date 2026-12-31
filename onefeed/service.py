@@ -156,7 +156,12 @@ class RefreshRunner:
             # 平台展示名跟着清单走：前端不必再维护一份 id→中文名 的映射
             # （原来散在 TabRail 与状态条两处，加一个平台要改两个文件）。
             labels = {m.id: (m.name or m.id) for m in self.host.discover()}
-            ids = [p for p in (platforms or list(labels)) if p]
+            from . import rss
+            native = rss.list_sources(self.store, public=True)
+            # Import and autonomous Agent pulls never implicitly contact a subscription.
+            if source == "user" and not warmup and any(r["enabled"] for r in native):
+                labels["rss"] = "RSS 订阅"
+            ids = [p for p in (platforms or list(labels)) if p and (p != "rss" or p in labels)]
             if not ids:
                 reason = "没有可用的插件"
                 if self.host.errors:
@@ -269,6 +274,38 @@ class RefreshRunner:
                 self._set(pid, status="running")
                 run_id = self.store.start_run(pid, demo=demo_mode())
                 try:
+                    if pid == "rss":
+                        from . import rss
+                        candidates = sorted((r for r in rss.list_sources(self.store, public=True) if r["enabled"]),
+                                            key=lambda r: (r["last_attempt"], r["id"]))
+                        count = fresh = failed = skipped = 0
+                        for row in candidates[:8]:
+                            with self._lock:
+                                if self._state.get("cancel_requested"):
+                                    break
+                            if time.time() - row["last_attempt"] < 15:
+                                skipped += 1
+                                continue
+                            before = self.store.count("rss")
+                            try:
+                                result = rss.refresh(self.store, row["id"])
+                            except rss.RSSError:
+                                failed += 1
+                                continue
+                            if result["ok"]:
+                                count += int(result["count"])
+                                fresh += max(0, self.store.count("rss") - before)
+                            else:
+                                failed += 1
+                        waiting = max(0, len(candidates) - 8)
+                        note = f"{failed} 个失败，{skipped} 个冷却，{waiting} 个待下轮" if failed or skipped or waiting else ""
+                        self.store.finish_run(run_id, failed == 0, count, note)
+                        self._set(pid, status="failed" if failed else "ok", count=count,
+                                  new_count=fresh, error=note if failed else "", note=note,
+                                  ms=int((time.time()-started)*1000))
+                        with self._lock:
+                            self._state["new_total"] = int(self._state.get("new_total") or 0) + fresh
+                        continue
                     items = self._load(pid)
                     # upsert 的 rowcount 只是「受影响行数」，分不出新插入与只更新了统计。
                     # 结果文案要说「这一轮新增 N 条」，所以入库前先拿一次已有 id。

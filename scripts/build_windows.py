@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -73,8 +74,10 @@ def smoke() -> None:
     home = ROOT / ".onefeed" / f"smoke-{os.getpid()}"
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
-    port = 18899
-    env = dict(os.environ, ONEFEED_HOME=str(home), PYTHONIOENCODING="utf-8")
+    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+    env = dict(os.environ, ONEFEED_HOME=str(home), ONEFEED_DEMO="1", PYTHONIOENCODING="utf-8")
     proc = subprocess.Popen([str(exe), "--no-browser", "--port", str(port)],
                             cwd=str(APP), env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -93,7 +96,17 @@ def smoke() -> None:
                 time.sleep(1)
         if not health:
             raise SystemExit("90 秒内 /api/health 没起来")
-        print("  health:", json.dumps(health, ensure_ascii=False)[:300])
+        if health.get("version")!=version() or Path(health.get("db") or "").resolve()!= (home/"onefeed.db").resolve():
+            raise SystemExit("冒烟端口不是本次隔离进程或数据库")
+        print("  health: version",health.get("version"),"demo",health.get("demo"))
+        for path,key in (("/api/watch/tasks","tasks"),("/api/watch/notifications?summary=true","unread"),
+                         ("/api/rss/discovery/settings","rsshub_url"),("/api/agent/memory","notes"),("/api/plugin-drafts","drafts")):
+            with urllib.request.urlopen(base+path,timeout=5) as resp:
+                if key not in json.loads(resp.read().decode("utf-8")):
+                    raise SystemExit("信息工作台 API 不可用："+path)
+        with urllib.request.urlopen(base+"/workbench",timeout=5) as resp:
+            if '<div id="root">' not in resp.read().decode("utf-8","replace"):
+                raise SystemExit("信息工作台前端未打包")
         with urllib.request.urlopen(base + "/", timeout=5) as resp:
             body = resp.read().decode("utf-8", "replace")
         if '<div id="root">' not in body:

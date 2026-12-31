@@ -34,7 +34,7 @@ def test_left_rail_transitions_its_own_column_width():
     # 首帧 initial={false} 直接落在当前宽度，避免重新挂载时从旧值补一遍。
     assert "motion.div" in shell
     assert "initial={false}" in shell
-    assert "animate={{ width: leftW }}" in shell
+    assert "{width:leftW,x:0}" in shell
     assert "transition={reduce ? { duration: 0 } : { duration: DUR.page, ease: EASE }}" in shell
     assert "shell-col" in shell
     css = read("web/src/theme.css")
@@ -65,9 +65,11 @@ def test_bottom_sheet_keeps_a_mounted_exit():
     assert "sheet-in fixed bottom-0" in surface
     assert "translate-y-6 opacity-0" in surface
     assert "export function AgentSheet({ shown = true, named = true }" in surface
-    assert "usePresence(mode === \"sheet\", 220)" in surface
-    # 退场期间不能顺手把唤起器也塞回来，否则两层叠在一起
-    assert 'mode === "closed" || !sheet.mounted' in surface
+    assert 'usePresence(!onAgentChat && mode === "sheet", 220)' in surface
+    # 退场期间底部插槽可先出现，但只允许一个真实 composer 节点。
+    assert surface.count("<SharedComposer slot={slot}/>") == 1
+    assert surface.count("<AgentComposer ") == 1
+    assert 'sheet.mounted ? <AgentSheet shown={sheet.shown}' in surface
 
 
 def test_bottom_veil_stays_under_the_two_side_columns():
@@ -129,9 +131,10 @@ def test_right_rail_slides_open_with_a_width_tween():
 def test_every_surface_that_pops_in_has_a_feedback():
     assert "motion.div" in read("web/src/components/ui/Confirm.tsx")
     assert "initial={{ opacity: 0, y: 10, scale: 0.985 }}" in read("web/src/components/ShortcutHelp.tsx")
-    assert "initial={{ opacity: 0, y: -6, scale: 0.98 }}" in read("web/src/components/ui/ColsPicker.tsx")
+    assert 'data-popover-state={open?"open":"closed"}' in read("web/src/components/ui/ColsPicker.tsx")
+    assert "usePresence(open, reduce ? 0 : DUR.fast * 1000)" in read("web/src/components/ui/ColsPicker.tsx")
     assert 'key={tab}' in read("web/src/components/RightRail.tsx")
-    assert "rise fixed bottom-6 left-1/2 z-50" in read("web/src/pages/MarketPage.tsx")
+    assert "rise fixed bottom-24 left-1/2 z-50" in read("web/src/pages/MarketPage.tsx")
     # 详情页两个 tab 的内容各自淡入，切 tab 不是硬换
     item = read("web/src/pages/ItemPage.tsx")
     assert '<div key="summary" className="rise">' in item

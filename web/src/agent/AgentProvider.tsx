@@ -26,6 +26,7 @@ import {
   type AiResponse,
   type FeedItem,
 } from "../api";
+import { isAgentChat, isAgentPage } from "./agentView";
 import { savedStore } from "./savedStore";
 import { createGhost } from "../motion/ghost";
 import { runNav } from "../motion/nav";
@@ -71,6 +72,7 @@ export interface AgentSurfaceState {
   pinned: boolean;
   onItemPage: boolean;
   onAgentPage: boolean;
+  onAgentChat: boolean;
   focus: AgentFocus | null;
   hintIndex: number;
   draft: string;
@@ -78,7 +80,7 @@ export interface AgentSurfaceState {
 
 export interface AgentActions {
   setOpen: (open: boolean) => void;
-  openWith: (prefill?: string) => void;
+  openWith: (prefill?: string, options?: {inline?:boolean}) => void;
   close: () => void;
   ask: (message: string, exclude?: string[]) => void;
   stop: () => void;
@@ -91,7 +93,7 @@ export interface AgentActions {
   loadHistory: () => void;
   /** 只刷新列表，不动历史面板的开合：左右侧的常驻栏用它 */
   refreshHistory: () => Promise<void>;
-  resumeThread: (thread: AgentThread) => void;
+  resumeThread: (thread: AgentThread, options?: {inline?:boolean;silent?:boolean}) => void;
   newThread: () => void;
   setFocus: (focus: AgentFocus | null) => void;
   openItem: (id: string, seed?: FeedItem) => void;
@@ -143,6 +145,7 @@ const HINTS = [
   "今天 B 站有什么值得看的 AI 内容",
   "随便来点，别老是同一个平台",
   "把这周热度最高的几条挑出来",
+  "帮我持续关注开源 AI 项目更新",
 ];
 
 function readThread(): string {
@@ -195,9 +198,11 @@ type StreamCtl = {
 };
 
 /** 从筛选条件拼回首页的查询串：Agent 在详情页也能把信息流切过去 */
-function filterQuery(detail: { platforms?: string[]; keyword?: string; range?: string; sort?: string }): string {
+function filterQuery(detail: { platforms?: string[]; sourceId?: string; sinceAt?: number; keyword?: string; range?: string; sort?: string }): string {
   const sp = new URLSearchParams();
   if (detail.platforms?.length) sp.set("p", detail.platforms.join(","));
+  if (detail.sourceId) sp.set("source", detail.sourceId);
+  if (detail.sinceAt) sp.set("since", String(detail.sinceAt));
   if (detail.keyword) sp.set("q", detail.keyword);
   if (detail.range === "today") sp.set("range", "today");
   if (detail.sort) sp.set("sort", detail.sort);
@@ -211,12 +216,17 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
 
   const onItemPage = location.pathname.startsWith("/item/");
-  const onAgentPage = location.pathname === "/agent" || location.pathname.startsWith("/agent/");
+  const onAgentPage = isAgentPage(location.pathname);
+  const onAgentChat=isAgentChat(location.pathname,location.search);
+  const onAgentChatRef=useRef(onAgentChat);onAgentChatRef.current=onAgentChat;
 
   /* 会话：每条线程一份状态。
      以前只有一份 turns/busy/live，切走之后旧轮的事件会写进新会话，停止也只能停眼前这条。
      现在每个线程各自收事件，切走只是把 activeKey 换掉，后台那轮照跑。 */
-  const initialKey = useRef(readThread() || mintThreadId());
+  const persistedKey=useRef(readThread());
+  const initialKey = useRef(persistedKey.current || mintThreadId());
+  const hydratedThreads=useRef(new Set<string>(persistedKey.current?[]:[initialKey.current]));
+  const threadReads=useRef(new Map<string,ReturnType<typeof getThread>>());
   const [threadId, setThreadId] = useState(initialKey.current);
   const [sessions, setSessions] = useState<Record<string, SessionCore>>(() => ({
     [initialKey.current]: blankSession(initialKey.current),
@@ -242,6 +252,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   /** 每条线程最多一条 SSE；key 是线程 id，后台线程的事件只写到自己那份 */
   const streamsRef = useRef<Map<string, StreamCtl>>(new Map());
+  const startingThreads=useRef(new Set<string>());
   const resumeToken = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -372,9 +383,15 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // 后台线程的 UI 动作不能劫持前台：它只是没人看的时候继续把活干完
       if (key !== activeKeyRef.current) return;
       const payload = (event.data?.payload ?? {}) as Record<string, unknown>;
-      if (event.name === "ui_filter") {
+      if (["create_watch_task","manage_watch_task","remember_preference","forget_preference","draft_plugin"].includes(event.name)) {
+        window.dispatchEvent(new CustomEvent("onefeed:workbench-updated"));
+      } else if (event.name === "add_subscription") {
+        window.dispatchEvent(new CustomEvent("onefeed:rss-sources-updated"));
+      } else if (event.name === "ui_filter") {
         const detail = {
           platforms: Array.isArray(payload.platforms) ? payload.platforms.map(String) : [],
+          sourceId: typeof payload.source_id === "string" ? payload.source_id : "",
+          sinceAt: payload.since === "week" ? Math.floor(Date.now()/1000)-7*86400 : payload.since === "month" ? Math.floor(Date.now()/1000)-30*86400 : 0,
           keyword: typeof payload.keyword === "string" ? payload.keyword : "",
           range: payload.since === "today" ? "today" : "all",
           sort: typeof payload.sort === "string" ? payload.sort : undefined,
@@ -384,6 +401,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           const qs = filterQuery(detail);
           navigate(qs ? "/?" + qs : "/", { state: { vt: true } });
         }
+      } else if (event.name === "ui_navigate" && payload.page === "sources") {
+        navigate("/settings?section=sources");
       } else if (event.name === "ui_open_item" && payload.id) {
         const id = String(payload.id);
         // Agent 自己走到一条内容上：跟点卡片走同一套转场（信息流里有卡就用卡，
@@ -543,9 +562,13 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // 发到哪条线程就在入口定死：await 期间用户切走，回复也不能落到别人头上
       const key = activeKeyRef.current;
       const current = sessionsRef.current[key];
-      if (!said || current?.busy) return;
+      if (!said || current?.busy || startingThreads.current.has(key)) return;
+      startingThreads.current.add(key);
+      try{window.localStorage.setItem(THREAD_KEY,key);}catch{/* privacy mode */}
       setDraft("");
-      setOpen(true);
+      resumeToken.current++;
+      hydratedThreads.current.add(key);
+      if(!onAgentChatRef.current)setOpen(true);
       clearStopTimer(key);
       patchSession(key, (s) => ({
         ...s,
@@ -575,7 +598,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
         sayTo(key, err instanceof Error ? err.message : "请求失败");
         patchSession(key, (s) => ({ ...s, busy: false }));
-      }
+      } finally { startingThreads.current.delete(key); }
     },
     [clearStopTimer, fallback, focus, listen, patchSession, sayTo],
   );
@@ -680,19 +703,24 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   /** 接着上一段聊：把历史问答连同结果卡片、轨迹一起铺回来，再发消息就落进同一条线程 */
   const resumeThread = useCallback(
-    async (thread: AgentThread) => {
-      // 内存里已经有这条（哪怕正在后台跑）：只切过去，不重拉、不覆盖
-      if (sessionsRef.current[thread.id]) {
+    async (thread: AgentThread, options?: {inline?:boolean;silent?:boolean}) => {
+      const token = ++resumeToken.current;
+      const known=sessionsRef.current[thread.id];
+      // A persisted ID's empty first-render placeholder is not hydrated history.
+      if (known && (hydratedThreads.current.has(thread.id)||known.busy||known.turns.length)) {
         setThread(thread.id);
         setHistoryOpen(false);
-        setOpen(true);
+        if(!onAgentChatRef.current&&!options?.inline)setOpen(true);
         return;
       }
-      const token = ++resumeToken.current;
       try {
-        const data = await getThread(thread.id);
-        // 拉历史期间用户可能又点了另一条，别把旧结果按到他头上
+        let request=threadReads.current.get(thread.id);
+        if(!request){request=getThread(thread.id);threadReads.current.set(thread.id,request);}
+        const data = await request;
         if (token !== resumeToken.current) return;
+        const current=sessionsRef.current[thread.id];
+        if(current?.busy||current?.turns.length)return;
+        hydratedThreads.current.add(thread.id);
         const next: AgentTurn[] = [];
         const marked: string[] = [];
         for (const run of data.runs ?? []) {
@@ -754,21 +782,31 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
         setThread(thread.id);
         setHistoryOpen(false);
-        setOpen(true);
+        if(!onAgentChatRef.current&&!options?.inline)setOpen(true);
       } catch {
-        say("这段对话没读到，稍后再试。");
-      }
+        if(token===resumeToken.current&&!options?.silent)say("这段对话没读到，稍后再试。");
+      } finally { threadReads.current.delete(thread.id); }
     },
     [patchSession, say, setThread],
   );
 
+  useEffect(()=>{
+    // Restore the previous session on any entry page, except an explicit thread URL
+    // (AgentPage is authoritative there). Does not open a drawer or send anything.
+    if(persistedKey.current&&!/^\/agent\/[^/]+/.test(location.pathname)){
+      void resumeThread({id:persistedKey.current,title:"",runs:0,updated_at:0},{inline:true,silent:true});
+    }
+    // Only on initial mount; later route changes must not reset active conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
   const newThread = useCallback(() => {
     // 客户端先铸 id：新会话第一轮就有归属，切走再切回来不会跟「还没拿到 id」打架
     const id = mintThreadId();
+    resumeToken.current++;hydratedThreads.current.add(id);
     patchSession(id, () => blankSession(id));
     setThread(id);
     setHistoryOpen(false);
-    setOpen(true);
+    if(!onAgentChatRef.current)setOpen(true);
     inputRef.current?.focus();
   }, [patchSession, setThread]);
 
@@ -826,6 +864,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       const since = Number(data.plan.since || 0);
       const detail = {
         platforms: data.plan.platforms,
+        sourceId: data.plan.source_id || "",
+        sinceAt: since,
         keyword: data.plan.keyword,
         range: (since && Date.now() / 1000 - since <= 36 * 3600 ? "today" : "all") as "today" | "all",
         sort: data.plan.sort,
@@ -851,76 +891,39 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setOpen(false);
       return;
     }
-    // 详情页：右栏是常驻槽位的一部分（窄屏才是抽屉），收起只是把 tab 还给栏位，
-    // 不做缩回唤起器的转场 —— 那里没有唤起器可缩。右栏/抽屉各自负责退场。
-    if (onItemPage) {
-      setOpen(false);
-      return;
-    }
-    // 收起方向：抽屉缩回唤起器。唤起器是收起之后才挂上的，新快照里没有它，
-    // 所以代位盒子要挂在 apply 里 —— 那样它只进新快照，正好当终点。
-    // 到这里的只可能是「抽屉」形态：详情页右栏在上面的分支已经 return 了
-    const ghost = createGhost({ agent: "pill" });
-    runNav(
-      "back",
-      () => {
-        ghost.mount();
-        setOpen(false);
-      },
-      { after: () => ghost.remove() },
-    );
-  }, [open, onItemPage]);
+    setOpen(false);
+  }, [open]);
 
   const openWith = useCallback(
-    (prefill?: string) => {
+    (prefill?: string,options?:{inline?:boolean}) => {
       if (typeof prefill === "string") setDraft(prefill);
-      if (open) {
-        window.setTimeout(() => inputRef.current?.focus(), 30);
-        return;
-      }
-      // 详情页：右栏从右缘长出来（Shell 的宽度补间 / 抽屉滑入），不该拿主页底栏的
-      // 胶囊当起点 —— 那会演成「底栏滑到右边」。这里直接开，转场交给栏位自己。
-      if (onItemPage) {
-        setOpen(true);
-        window.setTimeout(() => inputRef.current?.focus(), 30);
-        return;
-      }
-      // 打开方向：唤起器还在旧快照里但没有名字，给它挂个代位盒子，抽屉就从它的位置长出来。
-      const ghost = createGhost({ agent: "pill" });
-      ghost.mount();
-      runNav(
-        "tab",
-        () => {
-          // 同上：这个盒子只属于旧快照（唤起器的位置），apply 一开始就摘，别带进新快照
-          ghost.remove();
-          setOpen(true);
-        },
-        { after: () => ghost.remove() },
-      );
+      if(!onAgentChat&&!options?.inline)setOpen(true);else setOpen(false);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     },
-    [open, onItemPage],
+    [onAgentChat],
   );
+  // Full page uses the same composer and session, not a hidden modal scope.
+  useEffect(()=>{if(onAgentChat)setOpen(false);},[onAgentChat]);
 
   const setFocus = useCallback((next: AgentFocus | null) => setFocusState(next), []);
 
   /* 全站快捷键 / 唤起事件：面板打开时 Esc 收起 */
   useEffect(() => {
     const onAsk = () => {
-      setOpen(true);
+      if(!onAgentChat)setOpen(true);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     };
     window.addEventListener("onefeed:ask", onAsk);
     return () => window.removeEventListener("onefeed:ask", onAsk);
-  }, []);
+  }, [onAgentChat]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || onAgentChat) return;
     pushScope("dialog");
     return () => popScope("dialog");
-  }, [open]);
+  }, [open,onAgentChat]);
 
-  useHotkeys("dialog", { escape: close }, open);
+  useHotkeys("dialog", { escape: close }, open&&!onAgentChat);
 
   /* 卸载时别把 SSE 和停止兜底定时器留在后台（每线程各一条） */
   useEffect(
@@ -934,7 +937,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const mode: AgentSurfaceState["mode"] = !open
+  const mode: AgentSurfaceState["mode"] = !open || onAgentChat
     ? "closed"
     : onItemPage && wide
       ? "rail"
@@ -957,8 +960,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   );
 
   const surface = useMemo<AgentSurfaceState>(
-    () => ({ open, mode, wide, pinned, onItemPage, onAgentPage, focus, hintIndex, draft }),
-    [open, mode, wide, pinned, onItemPage, onAgentPage, focus, hintIndex, draft],
+    () => ({ open, mode, wide, pinned, onItemPage, onAgentPage, onAgentChat, focus, hintIndex, draft }),
+    [open, mode, wide, pinned, onItemPage, onAgentPage, onAgentChat, focus, hintIndex, draft],
   );
 
   const actions = useMemo<AgentActions>(

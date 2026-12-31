@@ -13,10 +13,10 @@ interface UpdateResult {
   id?: string;
 }
 
-export default function MarketPage({ ctx }: { ctx: OutletCtx }) {
+export default function MarketPage({ ctx, embedded=false }: { ctx: OutletCtx; embedded?:boolean }) {
   useEffect(() => {
-    document.title = "插件市场 · OneFeed";
-  }, []);
+    if(!embedded)document.title = "插件市场 · OneFeed";
+  }, [embedded]);
   const [data, setData] = useState<PluginsResponse | null>(null);
   const [error, setError] = useState("");
   // 每个插件各管各的 pending：以前共用一个 busy 字符串，同时装两个会互相覆盖 spinner
@@ -129,10 +129,10 @@ export default function MarketPage({ ctx }: { ctx: OutletCtx }) {
   const pending = useMemo(() => entries.filter((e) => e.update_available && e.installed), [entries]);
 
   return (
-    <div className="pb-24 pt-6">
+    <div className={embedded?"min-w-0":"pb-24 pt-6"}>
       <div className="flex items-end gap-3">
         <div>
-          <h1 className="font-display text-[19px] font-semibold tracking-tight">插件市场</h1>
+          {embedded?<h2 className="font-display text-[19px] font-semibold tracking-tight">插件市场</h2>:<h1 className="font-display text-[19px] font-semibold tracking-tight">插件市场</h1>}
         </div>
         <div className="ml-auto flex items-center gap-2">
           {pending.length ? (
@@ -263,7 +263,7 @@ export default function MarketPage({ ctx }: { ctx: OutletCtx }) {
       </p>
 
       {note || undo ? (
-        <div className="rise fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-solid px-5 py-2.5 text-[13px] text-solid-fg shadow-pop">
+        <div className="rise fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-solid px-5 py-2.5 text-[13px] text-solid-fg shadow-pop">
           <span>{note || "已卸载：" + undo}</span>
           {undo ? (
             <button

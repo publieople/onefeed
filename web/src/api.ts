@@ -320,6 +320,8 @@ export interface SettingsValues {
   auto_update: boolean;
   /** 库里 0 条时让 Agent 自动去平台抓一轮再查（每轮一次，仍受平台间隔限制） */
   agent_auto_pull: boolean;
+  ai_agent?: boolean;
+  ai_agent_max_tools?: number;
   /** 总结时是否把图片交给多模态模型（关掉只读文字，省钱） */
   vision_summary: boolean;
   /** 新打开一条时用哪档总结粒度：brief / balanced / detailed */
@@ -404,6 +406,7 @@ export interface DetailResponse {
 }
 
 export interface AiPlan {
+  source_id?: string;
   mode: "find" | "browse" | "agent";
   platforms: string[];
   kinds: string[];
@@ -1089,6 +1092,7 @@ export async function deleteJSON<T>(path: string): Promise<T> {
 }
 
 export interface FeedQuery {
+  sourceId?: string;
   platforms: string[];
   kind: string;
   sort: string;
@@ -1108,6 +1112,7 @@ const MAX_MERGE_PAGES = 8;
 export function useFeed(query: FeedQuery, reloadKey: number, autoKey = 0) {
   const cacheKey = JSON.stringify([
     query.platforms,
+    query.sourceId ?? "",
     query.kind,
     query.sort,
     query.q,
@@ -1150,6 +1155,7 @@ export function useFeed(query: FeedQuery, reloadKey: number, autoKey = 0) {
     (cursor: string | null) => {
       const params = new URLSearchParams();
       if (query.platforms.length) params.set("platform", query.platforms.join(","));
+      if (query.sourceId) params.set("source_id", query.sourceId);
       if (query.kind) params.set("kind", query.kind);
       if (query.sort) params.set("sort", query.sort);
       if (query.q.trim()) params.set("q", query.q.trim());
@@ -1161,7 +1167,7 @@ export function useFeed(query: FeedQuery, reloadKey: number, autoKey = 0) {
       params.set("limit", "18");
       return "/api/feed?" + params.toString();
     },
-    [query.platforms.join(","), query.kind, query.sort, query.q, query.since ?? 0, query.saved ? 1 : 0],
+    [query.platforms.join(","), query.sourceId, query.kind, query.sort, query.q, query.since ?? 0, query.saved ? 1 : 0],
   );
 
   const load = useCallback(

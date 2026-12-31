@@ -3,6 +3,9 @@ import { AlertTriangle, ChevronDown, RotateCw } from "lucide-react";
 import type { Health, PlatformHealth } from "../api";
 import { platform } from "../platform";
 import { useModalScope } from "../motion/useModalScope";
+import { usePresence } from "../motion/usePresence";
+import { useReducedMotion } from "framer-motion";
+import { DUR } from "../motion/tokens";
 
 // 插件没装好时后端只能拿 id 兜底，界面上还是叫「B 站」更像人话
 const nameOf = (p: PlatformHealth) =>
@@ -24,6 +27,10 @@ export default function CollectPill({
   onRetry: (platforms: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  const presence = usePresence(open, reduce ? 0 : DUR.fast * 1000);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {if(panel.current) panel.current.inert=!open;},[open]);
   const wrap = useRef<HTMLDivElement | null>(null);
   const btn = useRef<HTMLButtonElement | null>(null);
 
@@ -113,11 +120,13 @@ export default function CollectPill({
         />
       </button>
 
-      {open ? (
-        <div
-          role="dialog"
+      {presence.mounted ? (
+        <div ref={panel}
+          role={open?"dialog":undefined}
+          aria-hidden={open?undefined:true}
           aria-label="采集情况"
-          className="absolute right-0 top-full z-40 mt-2 w-[296px] rounded-[10px] border border-line bg-paper p-3 shadow-pop"
+          data-popover-state={open?"open":"closed"}
+          className={"of-popover absolute right-0 top-full z-40 mt-2 w-[296px] rounded-[10px] border border-line bg-paper p-3 shadow-pop "+(open?"":"pointer-events-none")}
         >
           <div className="flex items-baseline justify-between">
             <span className="text-[12px] text-muted">采集情况</span>

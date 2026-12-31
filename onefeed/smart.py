@@ -100,6 +100,7 @@ def cluster(store, threshold: int = 3, min_len: int = 6) -> int:
 # ---------------------------------------------------------------- 自然语言过滤
 
 PLATFORM_ALIASES: dict[str, list[str]] = {
+    "rss": ["rss", "rsshub", "订阅源"],
     "bilibili": ["b站", "bilibili", "哔哩哔哩", "小破站"],
     "xiaohongshu": ["小红书", "红书", "xhs"],
     "douyin": ["抖音", "douyin"],
@@ -176,6 +177,7 @@ def parse_query(text: str, now: int | None = None) -> dict[str, Any]:
 # ---------------------------------------------------------------- 理由与摘要
 
 PLATFORM_LABELS = {
+    "rss": "RSS 订阅",
     "bilibili": "B 站", "xiaohongshu": "小红书", "douyin": "抖音",
     "juejin": "掘金", "v2ex": "V2EX", "zhihu": "知乎", "zhihu-hot": "知乎热榜",
 }

@@ -78,6 +78,7 @@ def test_rail_arrows_only_move_focus() -> None:
 def test_composer_opens_on_click_not_focus() -> None:
     # 输入框只管自己的视觉态；展开由唤起器 / 快捷键 / 发送决定
     assert "onFocus={() => setFocused(true)}" in COMPOSER
+    assert "onClick={() => { if(launcher)onLaunch?.(); }}" in COMPOSER
     assert "setOpen(true)" not in COMPOSER, "focus 又去展开面板了"
 
 
@@ -98,7 +99,7 @@ def test_dock_is_a_dialog() -> None:
     assert 'aria-live="polite"' in THREAD, "Agent 回复没有 aria-live，读屏听不到"
     assert "FOCUSABLE" in SURFACE and "Tab" in SURFACE, "没有 Tab 陷阱"
     # Esc 由 Provider 统一收，三种形态都生效
-    assert 'useHotkeys("dialog", { escape: close }, open)' in AGENT
+    assert 'useHotkeys("dialog", { escape: close }, open&&!onAgentChat)' in AGENT
 
 
 @case
@@ -117,7 +118,7 @@ def test_agent_survives_navigation() -> None:
     assert "setFocus({ id: item.id" in ITEM, "详情页没告诉 Agent 在看哪条"
     # 全页形态
     assert 'path="/agent"' in APP and 'path="/agent/:threadId"' in APP
-    assert "loadHistory" in AGENT_PAGE and "AgentThreadView" in AGENT_PAGE
+    assert "refreshHistory" in read("agent", "AgentSidebar.tsx") and "AgentThreadView" in AGENT_PAGE
 
 
 @case
@@ -144,15 +145,11 @@ def test_item_page_agent_opens_from_the_rail_not_the_pill() -> None:
     「底栏横穿整页飞到右边」。详情页没有唤起器可缩，打开/收起都交给栏位自己。
     """
     open_fn = AGENT.split("const openWith")[1].split("const setFocus")[0]
-    item_branch = open_fn.split("if (onItemPage) {")[1].split("}")[0]
-    assert "setOpen(true);" in item_branch, "详情页没有直接开右栏"
-    assert "createGhost" not in item_branch and "runNav(" not in item_branch, "详情页还在演底栏飞行"
-    assert open_fn.index("if (onItemPage)") < open_fn.index("createGhost"), "详情页分支必须在造 ghost 之前 return"
-    close_fn = AGENT.split("const close = useCallback")[1].split("const openWith")[0]
-    assert "if (onItemPage) {" in close_fn
-    assert close_fn.index("if (onItemPage)") < close_fn.index("createGhost"), "详情页收起不该缩回胶囊"
-    # 主页仍保留唤起器转场
-    assert "createGhost({ agent: \"pill\" })" in open_fn
+    assert "if(!onAgentChat&&!options?.inline)setOpen(true)" in open_fn
+    assert "createGhost" not in open_fn and "runNav(" not in open_fn
+    assert 'mode==="rail"?"rail"' in SURFACE
+    assert 'data-agent-composer-slot="rail"' in read("agent", "AgentRail.tsx")
+    assert "const close = useCallback" in AGENT
 
 
 @case
@@ -177,7 +174,8 @@ def test_pending_is_per_action() -> None:
 @case
 def test_settings_baseline_and_unload_guard() -> None:
     assert 'setBaseline("")' not in SETTINGS, "baseline 又被写成空串，dirty 会恒为 false"
-    assert 'setBaseline(JSON.stringify(next))' in SETTINGS
+    # 清除 key 只同步已落盘的 key 字段，不把其它未保存的分类修改标成已保存。
+    assert 'setBaseline(previous=>JSON.stringify({...JSON.parse(previous||"{}"),ai_api_key:"",ai_providers:[]}))' in SETTINGS
     assert "beforeunload" in SETTINGS, "没保存就关页面会静默丢改动"
     assert "choiceDialog" in SETTINGS and 'secondaryText: "不保存"' in SETTINGS, "站内离开没有保存/不保存/取消三选"
 
@@ -290,9 +288,13 @@ def test_agent_surface_transitions() -> None:
     # 唤起器贴内容栏而不是屏幕右沿
     assert "max-w-[1400px]" in SURFACE and 'data-agent-launcher="corner"' in SURFACE
     assert "of-agent" in css and "nav-agent-in" in css
-    # 打开用 tab（新侧入场）、收起用 back（旧侧收缩）；prettier 会把 kind 折到下一行，按 token 断言
-    for kind in ('"tab"', '"back"', '"push"'):
-        assert kind in AGENT, "Agent 转场缺方向 " + kind
+    # Composer DOM remains mounted and moves by measured slot geometry, not snapshot clones.
+    assert SURFACE.count("<AgentComposer ") == 1
+    assert "geom.current" in SURFACE and "requestAnimationFrame(render)" in SURFACE
+    assert 'data-agent-composer-slot="page"' in read("pages", "AgentPage.tsx")
+    assert "onAgentChat" in SURFACE and 'pathname!=="/settings"' not in SURFACE
+    assert '!onAgentChat && mode==="closed"' in SURFACE
+    assert "agentView" in read("agent", "agentView.ts")
     assert "runNav(" in AGENT
     assert "after?:" in nav and "opts.after?.()" in nav
     # 打开条目的两条路径（点卡片 / Agent 自己打开）共用 openItem
@@ -319,8 +321,8 @@ def test_launcher_fades_into_the_page() -> None:
     assert "bg-gradient-to-t from-paper" in SURFACE
     assert "pointer-events-none" in SURFACE
     assert "backdrop-blur" not in launcher, "底部条不再用 backdrop-filter"
-    assert "bg-paper/80" in launcher and "h-11" in launcher
-    assert "hover:-translate-y-0.5" in launcher and "hover:bg-paper" in launcher
+    assert "h-11" in launcher and "bg-paper/95" in COMPOSER
+    assert "transition-[border-color,box-shadow]" in COMPOSER
     assert 'className="pb-32"' in FEED, "信息流底部要给渐隐层留位置"
 
 
@@ -328,9 +330,9 @@ def test_launcher_fades_into_the_page() -> None:
 def test_card_menu_keeps_keyboard_users_in_place() -> None:
     menu = read("components", "CardMenu.tsx")
     # 首次渲染 pos 还是 null，菜单节点不存在：在 layout effect 里同步 focus 会永远拿到 null
-    assert "useEffect(() => {\n    if (!pos) return;" in menu
+    assert "useEffect(() => {\n    if (!pos || !present) return;" in menu
     assert "hadFocus.current = true" in menu
-    assert "anchor.focus({ preventScroll: true })" in menu, "菜单一卸载焦点就掉到 body，键盘用户得从头 Tab 回来"
+    assert "anchor.focus({preventScroll:true})" in menu, "菜单一卸载焦点就掉到 body，键盘用户得从头 Tab 回来"
 
 
 @case

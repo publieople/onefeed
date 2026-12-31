@@ -93,41 +93,41 @@ class PluginHost:
 
     # ------------------------------------------------------------ 发现
     def discover(self) -> list[Manifest]:
-        self._manifests.clear()
-        self.errors.clear()
+        # /health、/plugins、刷新进度和 Agent 会并发发现。同一扫描使用自己的
+        # map 和错误列表，完整后再发布快照；否则多个扫描会把同一个目录互判成重复。
+        manifests: dict[str, Manifest] = {}
+        errors: list[str] = []
         if not self.plugins_dir.is_dir():
-            # 缺目录是配置问题，不是这一轮采集的致命错误：
-            # 记进 errors 让插件页/健康检查说清楚，发现结果按空处理。
-            # 以前这里直接抛 ManifestError，CI 没有 plugins/ 时连「平台冷却」
-            # 这种不需要真插件的路径都会 500。
-            self.errors.append(f"插件目录不存在: {self.plugins_dir}")
-            return []
-        found: list[Manifest] = []
-        for child in sorted(self.plugins_dir.iterdir()):
-            try:
-                if not child.is_dir() or not (child / "plugin.json").is_file():
+            errors.append(f"插件目录不存在: {self.plugins_dir}")
+        else:
+            for child in sorted(self.plugins_dir.iterdir()):
+                try:
+                    if not child.is_dir() or not (child / "plugin.json").is_file():
+                        continue
+                    m = load_manifest(child, host_version=self.host_version)
+                except ManifestError as exc:
+                    errors.append(str(exc))
                     continue
-                m = load_manifest(child, host_version=self.host_version)
-            except ManifestError as exc:
-                self.errors.append(str(exc))
-                continue
-            except OSError as exc:
-                # 单个插件目录读不动（权限、删到一半、杀软占着）不该拖垮整轮发现
-                self.errors.append(f"插件目录读不动：{child}（{exc}）")
-                continue
-            if m.id in self._manifests:
-                self.errors.append(f"插件 id 重复：{m.id}（{child}）")
-                continue
-            self._manifests[m.id] = m
-            found.append(m)
-        return found
+                except OSError as exc:
+                    errors.append(f"插件目录读不动：{child}（{exc}）")
+                    continue
+                if m.id in manifests:
+                    # 真正不同的目录交了相同 id：仍然报告。
+                    errors.append(f"插件 id 重复：{m.id}（{child}）")
+                    continue
+                manifests[m.id] = m
+        self._manifests = manifests
+        self.errors = errors
+        return list(manifests.values())
 
     def get(self, plugin_id: str) -> Manifest:
-        if not self._manifests:
+        manifests = self._manifests
+        if not manifests:
             self.discover()
-        if plugin_id not in self._manifests:
-            raise KeyError(f"未找到插件 {plugin_id}（已发现 {sorted(self._manifests)}）")
-        return self._manifests[plugin_id]
+            manifests = self._manifests
+        if plugin_id not in manifests:
+            raise KeyError(f"未找到插件 {plugin_id}（已发现 {sorted(manifests)}）")
+        return manifests[plugin_id]
 
     # ------------------------------------------------------------ 调用
     def run(self, plugin_id: str, method: str, args: dict | None = None,

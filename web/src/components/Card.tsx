@@ -1,6 +1,6 @@
 import { memo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { prefetchItem } from "../api";
 import { loadItemPage } from "../pages/itemPageLoader";
 import {
@@ -62,7 +62,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     // 单列时卡片能到 1140 宽，16:9 的封面会吃掉整整一屏；封顶 420 之后溢出裁掉，
     // 视觉上就是一块电影感的宽幅封面，而不是把下面的标题顶出视野
-    <div data-media className="relative w-full aspect-video max-h-[420px] overflow-hidden rounded-lg bg-wash">
+    <div data-media className="relative w-full aspect-video max-h-[420px] overflow-hidden rounded-[10px] bg-wash">
       {children}
     </div>
   );
@@ -381,12 +381,12 @@ function Card({ item, onOpen, vtNames, reveal }: Props) {
             "relative z-10 flex min-w-0 items-center gap-1.5 pointer-events-auto " +
             (item.author_id ? "cursor-pointer rounded transition hover:text-ink" : "")
           }
-          title={item.author_id ? "看作者主页" : undefined}
+          title={item.author_id ? (item.platform === "rss" ? "查看订阅" : "看作者主页") : undefined}
           onClick={(event) => {
             if (!item.author_id) return;
             event.preventDefault();
             event.stopPropagation();
-            navigate("/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id), {
+            navigate(item.platform === "rss" ? "/?p=rss&source="+encodeURIComponent(item.author_id) : "/author/" + encodeURIComponent(item.platform) + "/" + encodeURIComponent(item.author_id), {
               // 记住是从哪一屏点进来的；作者页的「返回」要回这里，而不是回 /following
               state: { from: location.pathname + location.search },
             });
@@ -466,9 +466,9 @@ function Card({ item, onOpen, vtNames, reveal }: Props) {
       {reveal === "new" ? (
         <span aria-hidden="true" className="card-fresh">新</span>
       ) : null}
-      {menuOpen && moreRef.current ? (
-        <CardMenu anchor={moreRef.current} items={menuItems} onClose={() => setMenuOpen(false)} />
-      ) : null}
+      <AnimatePresence initial={false}>{menuOpen && moreRef.current ? (
+        <CardMenu key="card-menu" anchor={moreRef.current} items={menuItems} onClose={() => setMenuOpen(false)} />
+      ) : null}</AnimatePresence>
     </motion.article>
   );
 }

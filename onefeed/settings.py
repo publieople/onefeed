@@ -67,6 +67,10 @@ DEFAULTS: dict[str, Any] = {
     "summary_depth": "balanced",
     # 关注页默认布局：list（单列日期组）/ timeline（按作者）/ compact（两列紧凑）。
     "following_layout": "list",
+    "web_search_url": "",
+    "web_search_private": False,
+    "rsshub_url": "https://rsshub.app",
+    "rsshub_private": False,
 }
 
 ENV_KEYS = {"registry_url": "ONEFEED_REGISTRY", "plugins_dir": "ONEFEED_PLUGINS_DIR"}
@@ -177,6 +181,22 @@ def validate(patch: dict[str, Any]) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"未知设置项：{unknown}（可选 {sorted(DEFAULTS)}）")
 
+    for key in ("web_search_url", "rsshub_url"):
+        if key in patch:
+            from .rss import normalized_url
+            raw = str(patch[key] or "").strip()
+            if not raw and key == "web_search_url":
+                out[key] = ""
+                continue
+            url = normalized_url(raw or DEFAULTS[key])
+            from urllib.parse import urlsplit
+            if urlsplit(url).query:
+                raise ValueError("搜索服务和 RSSHub 实例地址不能包含查询参数或凭据")
+            out[key] = url.rstrip("/")
+    for key in ("web_search_private", "rsshub_private"):
+        if key in patch:
+            if not isinstance(patch[key], bool): raise ValueError("私网授权必须明确为 true / false")
+            out[key] = patch[key]
     if "plugins_dir" in patch:
         raw = str(patch["plugins_dir"] or "").strip()
         if raw:
@@ -300,6 +320,9 @@ def validate(patch: dict[str, Any]) -> dict[str, Any]:
 def save(patch: dict[str, Any]) -> dict[str, Any]:
     normalized = validate(patch)
     current = load()
+    for url_key, allow_key in (("web_search_url", "web_search_private"), ("rsshub_url", "rsshub_private")):
+        if url_key in normalized and normalized[url_key] != current.get(url_key) and allow_key not in normalized:
+            normalized[allow_key] = False
     # 环境变量覆盖的值不落盘（否则用户以为改了、实际还被 env 压着）
     stored = {k: v for k, v in current.items() if k not in ENV_KEYS or not os.environ.get(ENV_KEYS[k])}
     # 顺序表里 key 为空 = 沿用同 id 的旧 key：前端永远看不到明文，不能让它把已存的 key 冲掉。

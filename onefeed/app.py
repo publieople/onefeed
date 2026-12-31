@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,8 +26,18 @@ WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 def create_app(store: Store | None = None, plugins_dir: Path | None = None) -> FastAPI:
+    from .watch import Scheduler
+    from .harness import recover_runs
+    @asynccontextmanager
+    async def lifespan(app):
+        recover_runs(app.state.store)
+        app.state.scheduler.start()
+        try: yield
+        finally:
+            app.state.scheduler.stop()
+            recover_runs(app.state.store,shutdown=True)
     app = FastAPI(title="OneFeed", version=__version__, docs_url="/api/docs",
-                  openapi_url="/api/openapi.json")
+                  openapi_url="/api/openapi.json",lifespan=lifespan)
     app.state.store = store or Store()
     conf = settings_mod.load()
     app.state.settings = conf
@@ -66,6 +77,7 @@ def create_app(store: Store | None = None, plugins_dir: Path | None = None) -> F
     # 关注名单是另一条账本：谁被我关注了，和「他们发了什么」分开同步。
     app.state.accounts = AccountsRunner(app.state.store, host=app.state.refresher.host)
 
+    app.state.scheduler = Scheduler(app.state.store)
     app.include_router(router)
     _install_error_handlers(app)
     if WEB_DIST.is_dir():

@@ -1,7 +1,7 @@
 # OneFeed 安装包验证脚本（请在普通 PowerShell 窗口里跑，不要在 DSH agent shell 里跑）
 # 用法: powershell -ExecutionPolicy Bypass -File scripts\verify-installer.ps1
 param(
-  [string]$Installer = "$PSScriptRoot\..\dist\OneFeed-Setup-0.4.0-win64.exe",
+  [string]$Installer = "$PSScriptRoot\..\dist\OneFeed-Setup-0.5.0-win64.exe",
   [string]$Dir = "$env:TEMP\onefeed-verify"
 )
 $ErrorActionPreference = 'Stop'

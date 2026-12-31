@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 14
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
@@ -318,7 +318,12 @@ class Store:
         self._write_lock = threading.Lock()
         self._all_conns: list[sqlite3.Connection] = []
         self._conns_lock = threading.Lock()
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            # Startup failure must release handles so the user can preserve or restore the DB.
+            self.close_all()
+            raise
 
     # ------------------------------------------------------------ 连接
     @property
@@ -427,9 +432,67 @@ class Store:
                             SELECT item_id, 'balanced', payload, fetched_at FROM summaries_v8;
                         DROP TABLE summaries_v8;
                     """)
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            # Earlier historical migrations keep their existing behavior. From the
+            # released v11 schema onward, only additive native-source/Agent DDL
+            # remains. Commit pre-v11 work before starting that atomic upgrade.
+            if version < 11 and conn.in_transaction:
+                conn.commit()
+            self._migrate_native(conn)
+        # v11 already has the correct engagement schema; the additive migration
+        # should leave all old rows byte-for-byte unchanged, including scores.
+        if version < 11:
+            self.recompute_engage()
+
+    @staticmethod
+    def _execute_migration_sql(conn: sqlite3.Connection, script: str) -> None:
+        """Execute trusted local DDL without executescript's implicit COMMIT."""
+        statement = ""
+        for char in script:
+            statement += char
+            if char == ";" and sqlite3.complete_statement(statement):
+                conn.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise sqlite3.OperationalError("数据库迁移脚本不完整")
+
+    def _migrate_native(self, conn: sqlite3.Connection) -> None:
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            # Another process may already have upgraded while we waited for the lock.
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if version < 12:
+                from .rss import SCHEMA as RSS_SCHEMA
+                self._execute_migration_sql(conn, RSS_SCHEMA)
+            if version < 13:
+                from .watch import SCHEMA as WATCH_SCHEMA
+                from .harness import SCHEMA as HARNESS_SCHEMA
+                from .plugin_drafts import SCHEMA as DRAFT_SCHEMA
+                for script in (WATCH_SCHEMA, HARNESS_SCHEMA, DRAFT_SCHEMA):
+                    self._execute_migration_sql(conn, script)
+            if version < 14:
+                for table in ("watch_runs", "watch_notifications"):
+                    cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                    if "ai_summary" not in cols:
+                        self._execute_migration_sql(
+                            conn, f"ALTER TABLE {table} ADD COLUMN ai_summary TEXT NOT NULL DEFAULT '{{}}';")
+            if version < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
-        self.recompute_engage()
+        except BaseException as exc:
+            try:
+                if conn.in_transaction:
+                    conn.rollback()
+            except sqlite3.Error as rollback_error:
+                raise sqlite3.OperationalError(
+                    "数据库升级失败且无法确认回滚；请保留原数据库与备份，不要删除或重建数据。"
+                ) from rollback_error
+            if isinstance(exc, Exception):
+                raise sqlite3.OperationalError(
+                    f"数据库 v{version} → v{SCHEMA_VERSION} 升级失败，已撤销本次新增迁移；"
+                    f"请保留数据库和备份，修复后重新启动。原因：{exc}"
+                ) from exc
+            raise
 
     def recompute_engage(self) -> None:
         """按平台内分位重算热度分（0–1000）：跨平台比计数没有意义，比名次才有。
@@ -536,7 +599,7 @@ class Store:
              sort: str = "freshness", cursor: str | None = None,
              limit: int = 30, keyword: str | None = None,
              since: int | None = None, saved: bool = False,
-             mix: bool = True) -> tuple[list[dict[str, Any]], str | None]:
+             mix: bool = True, source_id: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """游标分页：返回 (rows, next_cursor)。next_cursor 为 None 表示到底了。
 
         mix=True 时按平台轮流取（每个平台各排各的队，整体按「第 1 名、第 2 名…」
@@ -546,6 +609,9 @@ class Store:
         order = SORTS.get(sort, SORTS["freshness"])
         where: list[str] = []
         params: list[Any] = []
+        if source_id:
+            where.append("i.platform = 'rss' AND i.author_id = ?")
+            params.append(source_id)
         if platforms:
             where.append(f"i.platform IN ({', '.join('?' for _ in platforms)})")
             params.extend(platforms)
@@ -972,7 +1038,7 @@ class Store:
                      sort: str = "freshness", limit: int = 12,
                      since: int | None = None, duration_min: int | None = None,
                      duration_max: int | None = None, like_min: int | None = None,
-                     exclude: Sequence[str] | None = None) -> list[dict[str, Any]]:
+                     exclude: Sequence[str] | None = None, source_id: str | None = None) -> list[dict[str, Any]]:
         """带权检索：先按硬条件取候选池，再按词打分。
 
         与 page(keyword=...) 的区别：多个词是「或」不是整串 LIKE，标题命中
@@ -982,6 +1048,9 @@ class Store:
         pool = max(60, limit * 5)  # 池子太小会让打分失灵：好条目根本没进候选
         where: list[str] = []
         params: list[Any] = []
+        if source_id:
+            where.append("i.platform = 'rss' AND i.author_id = ?")
+            params.append(source_id)
         if platforms:
             where.append(f"i.platform IN ({', '.join('?' for _ in platforms)})")
             params.extend(platforms)
@@ -1121,17 +1190,19 @@ class Store:
             self.conn.execute(
                 "INSERT INTO agent_threads (id, title, created_at, updated_at) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, "
-                "title=CASE WHEN excluded.title != '' THEN excluded.title ELSE agent_threads.title END",
+                "title=CASE WHEN agent_threads.title = '' THEN excluded.title ELSE agent_threads.title END",
                 (thread_id, title[:200], now, now))
             self.conn.commit()
 
     def start_agent_run(self, run_id: str, thread_id: str = "", input_text: str = "",
-                        model: str = "") -> None:
+                        model: str = "", timeout: float = 120) -> None:
+        from .harness import OWNER
         with self._write_lock:
             self.conn.execute(
                 "INSERT INTO agent_runs (id, thread_id, status, input, model, created_at) "
                 "VALUES (?, ?, 'running', ?, ?, ?)",
                 (run_id, thread_id, input_text[:2000], model[:120], int(time.time())))
+            self.conn.execute("INSERT INTO agent_run_leases(run_id,owner,expires_at) VALUES(?,?,?)",(run_id,OWNER,int(time.time()+max(5,timeout)+15)))
             self.conn.commit()
         if thread_id:
             self.ensure_thread(thread_id, title=input_text[:60])
@@ -1142,20 +1213,24 @@ class Store:
         with self._write_lock:
             self.conn.execute(
                 "UPDATE agent_runs SET status=?, reply=?, error=?, steps=?, ms=?, tokens=?, "
-                "finished_at=? WHERE id=?",
+                "finished_at=? WHERE id=? AND status='running'",
                 (status, reply[:4000], error[:1000], int(steps), int(ms), int(tokens),
                  int(time.time()), run_id))
+            self.conn.execute("DELETE FROM agent_run_leases WHERE run_id=?",(run_id,))
             self.conn.commit()
 
     def add_agent_step(self, run_id: str, seq: int, kind: str, name: str = "",
-                       payload: dict[str, Any] | None = None, undo_token: str = "") -> None:
+                       payload: dict[str, Any] | None = None, undo_token: str = "",
+                       lease_owner: str | None = None) -> bool:
         with self._write_lock:
-            self.conn.execute(
-                "INSERT OR REPLACE INTO agent_steps "
-                "(run_id, seq, kind, name, payload, undo_token, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (run_id, int(seq), kind, name[:120],
-                 json.dumps(payload or {}, ensure_ascii=False), undo_token, int(time.time())))
+            params=(run_id,int(seq),kind,name[:120],json.dumps(payload or {},ensure_ascii=False),undo_token,int(time.time()))
+            if lease_owner is not None:
+                cursor=self.conn.execute("INSERT OR REPLACE INTO agent_steps (run_id,seq,kind,name,payload,undo_token,at) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM agent_run_leases WHERE run_id=? AND owner=? AND expires_at>=?)",
+                                         (*params,run_id,lease_owner,int(time.time())))
+            else:
+                cursor=self.conn.execute("INSERT OR REPLACE INTO agent_steps (run_id,seq,kind,name,payload,undo_token,at) VALUES (?,?,?,?,?,?,?)",params)
             self.conn.commit()
+            return cursor.rowcount>0
 
     @staticmethod
     def _decode_step(row: dict[str, Any]) -> dict[str, Any]:
@@ -1221,9 +1296,9 @@ class Store:
         limit = max(1, min(int(limit), 100))
         rows = self.conn.execute(
             "SELECT id, input, reply, status, steps, ms, error, created_at, finished_at "
-            "FROM agent_runs WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?",
+            "FROM agent_runs WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (thread_id, limit)).fetchall()
-        out = [dict(r) for r in rows]
+        out = [dict(r) for r in reversed(rows)]
         if steps:
             for run in out:
                 events = self.conn.execute(
@@ -1459,7 +1534,7 @@ class Store:
         cutoff = int(time.time()) - keep_days * 86400
         with self._write_lock:
             cur = self.conn.execute(
-                "DELETE FROM items WHERE fetched_at < ? AND published_at < ?", (cutoff, cutoff))
+                "DELETE FROM items WHERE fetched_at < ? AND published_at < ? AND (platform != 'rss' OR (id NOT IN (SELECT item_id FROM item_marks WHERE saved=1) AND id NOT IN (SELECT item_id FROM item_favorites)))", (cutoff, cutoff))
             # item_feeds 跟着 items 走：内容被清掉后，关注流里也不能留孤儿行，
             # 否则「N 条」会越算越大，点进去却全是空。
             self.conn.execute(

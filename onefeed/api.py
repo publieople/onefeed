@@ -26,6 +26,8 @@ from .following import FOLLOWING_FEED, AccountsRunner, FollowingRunner
 from .service import RefreshRunner, demo_mode, sync_installed
 from .store import SORTS, Store
 
+from . import rss
+
 router = APIRouter(prefix="/api")
 
 # 评论不像信息流那样每分钟在变，缓存十分钟，省掉反复起子进程的开销。
@@ -661,6 +663,15 @@ def _platform_health(runner: RefreshRunner, store: Store) -> dict[str, Any]:
 
     out = [r for m in manifests if (r := row_of(m.id, labels.get(m.id, m.id), True))]
     seen = {m.id for m in manifests}
+    native = rss.list_sources(store, public=True)
+    if native or "rss" in rows:
+        rss_row = row_of("rss", "RSS 订阅", bool(native))
+        if rss_row is None and native:
+            rss_row = {"platform":"rss","label":"RSS 订阅","count":0,"state":"ok","available":True,
+                       "failed":False,"stale":False,"running":False,"last_fetched_at":0}
+        if rss_row is not None:
+            out.append(rss_row)
+        seen.add("rss")
     # 库里有内容、插件却不在发现结果里：正是「B 站插件目录读不动」那种情况。
     # 不能因为插件缺失就让它从列表里消失，否则用户只会觉得「B 站没更新」。
     for pid in sorted(rows):
@@ -930,7 +941,8 @@ def agent_run_confirm(request: Request, run_id: str,
     if not confirm_id:
         raise HTTPException(status_code=400, detail={"code": "no_confirm",
                                                      "message": "缺 confirm_id"})
-    ok = _agent_runtime().resolve_confirm(run_id, confirm_id, bool(payload.get("allow")))
+    if not isinstance(payload.get("allow"),bool): raise HTTPException(status_code=400,detail={"message":"确认必须明确为 true 或 false"})
+    ok = _agent_runtime().resolve_confirm(run_id, confirm_id, payload["allow"])
     if not ok:
         raise HTTPException(status_code=404, detail={"code": "confirm_expired",
                                                      "message": "这条确认已过期"})
@@ -1089,6 +1101,275 @@ def favorite_delete(request: Request, item_id: str) -> dict:
     return {"ok": True, "removed": removed}
 
 
+# Native RSS subscriptions: configuration is local-only; imports never fetch.
+def _rss_call(fn, *args):
+    try:
+        return fn(*args)
+    except rss.RSSError as exc:
+        raise HTTPException(status_code=400, detail={"code": "rss_error", "message": str(exc)}) from None
+
+
+# Persistent information-workbench endpoints. All writes are explicit local UI actions.
+def _local_call(fn,*args,**kwargs):
+    try: return fn(*args,**kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400,detail={"code":"workbench_error","message":str(exc)}) from None
+
+def _task_confirm(body):
+    if body.get("confirm") is not True:
+        raise HTTPException(status_code=400,detail={"message":"请确认该本地操作"})
+    return {k:v for k,v in body.items() if k!="confirm"}
+
+
+@router.get("/watch/tasks")
+def watch_tasks(request: Request):
+    from . import watch
+    return {"tasks":watch.list_tasks(_store(request))}
+
+
+@router.post("/watch/tasks")
+def watch_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import watch
+    task=_local_call(watch.save_task,_store(request),_task_confirm(body))
+    request.app.state.scheduler.wake()
+    return watch.public_task(task)
+
+
+@router.put("/watch/tasks/{task_id}")
+def watch_update(request: Request,task_id:str,body:dict[str,Any]=Body(...)):
+    from . import watch
+    task=_local_call(watch.save_task,_store(request),_task_confirm(body),task_id)
+    request.app.state.scheduler.wake()
+    return watch.public_task(task)
+
+
+@router.post("/watch/tasks/{task_id}/control")
+def watch_control(request: Request,task_id:str,body:dict[str,Any]=Body(...)):
+    from . import watch
+    params=_task_confirm(body)
+    op=params.get("operation")
+    store=_store(request)
+    if op=="run": result=_local_call(watch.queue_now,store,task_id)
+    elif op=="pause": result=_local_call(watch.set_enabled,store,task_id,False)
+    elif op=="resume": result=_local_call(watch.set_enabled,store,task_id,True)
+    elif op=="cancel": result=_local_call(watch.cancel,store,task_id)
+    else: raise HTTPException(status_code=400,detail={"message":"无效任务操作"})
+    request.app.state.scheduler.wake()
+    return watch.public_task(result)
+
+
+@router.delete("/watch/tasks/{task_id}")
+def watch_delete(request: Request,task_id:str):
+    from . import watch
+    _local_call(watch.delete_task,_store(request),task_id)
+    return {"ok":True}
+
+
+@router.get("/watch/tasks/{task_id}/runs")
+def watch_runs(request: Request,task_id:str):
+    from . import watch
+    return {"runs":_local_call(watch.get_runs,_store(request),task_id)}
+
+
+@router.get("/watch/notifications")
+def watch_notifications(request: Request,summary:bool=False):
+    from . import watch
+    if summary:
+        return {"unread":_store(request).conn.execute("SELECT count(*) FROM watch_notifications WHERE read_at=0").fetchone()[0]}
+    return watch.notifications(_store(request))
+
+
+@router.post("/watch/notifications/read")
+def watch_read(request: Request,body:dict[str,Any]=Body(...)):
+    from . import watch
+    return watch.read_notification(_store(request),str(body["id"]) if body.get("id") else None)
+
+
+@router.get("/agent/memory")
+def agent_memory(request: Request):
+    from . import harness
+    return harness.memories(_store(request))
+
+
+@router.post("/agent/memory")
+def memory_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import harness
+    data=_task_confirm(body)
+    return _local_call(harness.save_memory,_store(request),data.get("text",""))
+
+
+@router.put("/agent/memory/settings")
+def memory_settings(request: Request,body:dict[str,Any]=Body(...)):
+    from . import harness
+    return _local_call(harness.set_memory_enabled,_store(request),body.get("enabled"))
+
+
+@router.put("/agent/memory/{note_id}")
+def memory_update(request: Request,note_id:str,body:dict[str,Any]=Body(...)):
+    from . import harness
+    data=_task_confirm(body)
+    return _local_call(harness.save_memory,_store(request),data.get("text",""),note_id)
+
+
+@router.delete("/agent/memory/{note_id}")
+def memory_delete(request: Request,note_id:str):
+    from . import harness
+    return _local_call(harness.delete_memory,_store(request),note_id)
+
+
+@router.get("/agent/threads/{thread_id}/context")
+def agent_context(request: Request,thread_id:str):
+    from . import harness
+    return harness.checkpoint(_store(request),thread_id)
+
+
+@router.get("/plugin-drafts")
+def plugin_draft_list(request: Request):
+    from . import plugin_drafts
+    return {"drafts":plugin_drafts.list_drafts(_store(request))}
+
+
+@router.post("/plugin-drafts")
+def plugin_draft_create(request: Request,body:dict[str,Any]=Body(...)):
+    from . import plugin_drafts
+    data=_task_confirm(body)
+    return _local_call(plugin_drafts.save,_store(request),data.get("title",""),data.get("homepage",""),data.get("plugin_id",""))
+
+
+@router.get("/plugin-drafts/{draft_id}")
+def plugin_draft_get(request: Request,draft_id:str):
+    from . import plugin_drafts
+    return _local_call(plugin_drafts.get,_store(request),draft_id)
+
+
+@router.post("/plugin-drafts/{draft_id}/verify")
+def plugin_draft_verify(request: Request,draft_id:str):
+    from . import plugin_drafts
+    draft=_local_call(plugin_drafts.get,_store(request),draft_id)
+    return _local_call(plugin_drafts.verify,draft)
+
+
+@router.get("/plugin-drafts/{draft_id}/download")
+def plugin_draft_download(request: Request,draft_id:str):
+    from . import plugin_drafts
+    filename,data=_local_call(plugin_drafts.archive,_store(request),draft_id)
+    return Response(data,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="{filename}"'})
+
+
+@router.delete("/plugin-drafts/{draft_id}")
+def plugin_draft_delete(request: Request,draft_id:str):
+    from . import plugin_drafts
+    return _local_call(plugin_drafts.delete,_store(request),draft_id)
+
+
+# Public discovery: no account credentials or automatic subscription.
+def _discover_call(fn,*args):
+    from . import discovery
+    try: return fn(*args)
+    except (discovery.DiscoveryError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail={"code":"discovery_error","message":str(exc)}) from None
+
+
+_DISCOVERY_SETTINGS = ("web_search_url","web_search_private","rsshub_url","rsshub_private")
+@router.get("/rss/discovery/settings")
+def discovery_settings():
+    conf=settings_mod.load()
+    return {key:conf[key] for key in _DISCOVERY_SETTINGS}
+
+
+@router.put("/rss/discovery/settings")
+def set_discovery_settings(body: dict[str, Any] = Body(...)):
+    result=_discover_call(settings_mod.save,{k:v for k,v in body.items() if k in _DISCOVERY_SETTINGS})
+    return {k:result[k] for k in _DISCOVERY_SETTINGS}
+
+
+@router.post("/rss/discover")
+def discover_public_feed(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.discover_feed,str(body.get("url") or ""))
+
+
+@router.post("/rss/discovery/search")
+def discovery_search(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.web_search,str(body.get("query") or ""))
+
+
+@router.post("/rss/discovery/routes")
+def discovery_routes(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    return _discover_call(discovery.routes_lookup,str(body.get("query") or ""),str(body.get("url") or ""))
+
+
+@router.post("/rss/discovery/verify")
+def discovery_verify(body: dict[str, Any] = Body(...)):
+    from . import discovery
+    result=_discover_call(discovery.routes_lookup,str(body.get("query") or ""),str(body.get("url") or ""))
+    route=next((r for r in result["routes"] if r["id"]==body.get("route_id")),None)
+    if route is None: raise HTTPException(status_code=400,detail={"message":"未找到匹配的官方路由"})
+    return _discover_call(discovery.verify_route,route)
+
+
+@router.post("/rss/discovery/add")
+def discovery_add(request: Request, body: dict[str, Any] = Body(...)):
+    from . import discovery
+    if body.get("confirm") is not True:
+        raise HTTPException(status_code=400,detail={"message":"请确认添加已验证订阅"})
+    return _discover_call(discovery.add_candidate,_store(request),str(body.get("candidate_id") or ""),str(body.get("group_name") or ""))
+
+
+@router.get("/rss/sources")
+def rss_sources(request: Request, metadata_only: bool = False) -> dict:
+    return {"sources": rss.list_sources(_store(request), public=metadata_only)}
+
+
+@router.post("/rss/sources")
+def rss_create(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    return {"source": _rss_call(rss.save_source, _store(request), body)}
+
+
+@router.put("/rss/sources/{source_id}")
+def rss_update(request: Request, source_id: str, body: dict[str, Any] = Body(...)) -> dict:
+    return {"source": _rss_call(rss.save_source, _store(request), body, source_id)}
+
+
+@router.delete("/rss/sources/{source_id}")
+def rss_delete(request: Request, source_id: str) -> dict:
+    _rss_call(rss.delete_source, _store(request), source_id)
+    return {"ok": True}
+
+
+@router.post("/rss/sources/{source_id}/refresh")
+def rss_refresh(request: Request, source_id: str) -> dict:
+    return _rss_call(rss.refresh, _store(request), source_id)
+
+
+@router.post("/rss/opml/preview")
+def rss_opml_preview(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    rows = _rss_call(rss.opml_preview, str(body.get("opml") or ""))
+    urls = {r["url"] for r in rss.list_sources(_store(request))}
+    return {"sources": [{**r, "existing": r["url"] in urls} for r in rows]}
+
+
+@router.post("/rss/opml/import")
+def rss_opml_import(request: Request, body: dict[str, Any] = Body(...)) -> dict:
+    rows = _rss_call(rss.opml_preview, str(body.get("opml") or ""))
+    store = _store(request)
+    urls = {r["url"] for r in rss.list_sources(store)}
+    candidates = [r for r in rows if r["url"] not in urls]
+    if len(urls) + len(candidates) > rss.MAX_SOURCES:
+        raise HTTPException(status_code=400, detail={"code": "rss_limit", "message": "订阅数量超过上限"})
+    for r in candidates:
+        _rss_call(rss.save_source, store, r)
+    return {"imported": len(candidates), "skipped": len(rows)-len(candidates)}
+
+
+@router.get("/rss/opml/export")
+def rss_opml_export(request: Request):
+    return Response(rss.opml_export(_store(request)), media_type="text/x-opml",
+                    headers={"Content-Disposition": "attachment; filename=onefeed.opml"})
+
+
 @router.get("/feed")
 def feed(
     request: Request,
@@ -1101,6 +1382,7 @@ def feed(
     keyword: str | None = Query(None),
     since: int | None = Query(None, description="unix 秒，只要这之后发布的"),
     saved: bool = Query(False, description="只看收藏过的条目"),
+    source_id: str | None = Query(None),
 ) -> dict:
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail={
@@ -1116,7 +1398,7 @@ def feed(
     store = _store(request)
     rows, next_cursor = store.page(platforms=platforms, kind=kind, sort=sort,
                                    cursor=cursor, limit=limit, keyword=keyword, since=since,
-                                   saved=saved)
+                                   saved=saved, source_id=source_id)
     clusters = store.cluster_sizes([r.get("cluster_id") or "" for r in rows])
     pct = _percentiles(store, rows)
     for row in rows:
@@ -1384,6 +1666,9 @@ def item_detail(request: Request, item_id: str, refresh: bool = Query(False)) ->
             "code": "item_not_found", "message": f"没有这条内容：{item_id}",
             "hint": "从 /api/feed 的返回里取 id"})
     plugin_id = row["platform"]
+    if plugin_id == "rss":
+        return {"supported": True, "detail": {"body": {"kind": "text", "value": row.get("text", "")}},
+                "from_cache": True, "fetched_at": row.get("fetched_at", 0)}
     host = _runner(request).host
     if not host.supports(plugin_id, "detail"):
         return {"supported": False, "detail": None,

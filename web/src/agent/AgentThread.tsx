@@ -1,29 +1,33 @@
 import { ChevronDown, ListChecks, Loader2, Sparkles, Square, Star } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import type { AgentEvent, FeedItem } from "../api";
-import AgentConsole from "../components/AgentConsole";
+import AgentConsole, { DiscoveryRow } from "../components/AgentConsole";
 import { platform } from "../platform";
 import { scrollInstant } from "../motion/useSmoothWheelScroll";
 import { HINTS, useAgentActions, useAgentSession } from "./AgentProvider";
 
 /** 一轮对话的内容：用户气泡、Agent 的答复 + 轨迹 + 结果行 + 后续动作。三处形态共用。 */
 export default function AgentThread({ padding = "px-4 py-4" }: { padding?: string }) {
-  const { turns, busy, live, answered, answeredAsk, stopping, saved } = useAgentSession();
+  const { threadId, turns, busy, live, answered, answeredAsk, stopping, saved } = useAgentSession();
   const { ask, stop, confirm, answer, toggleSave, openItem, applyFilter } = useAgentActions();
   const listRef = useRef<HTMLDivElement | null>(null);
+  const nearBottom = useRef(true);
 
-  // 新消息 / 轨迹更新都往下贴：过程在长，视线得跟着走
+  useEffect(() => { nearBottom.current = true; }, [threadId]);
+
+  // 只在读者停留在底部时跟随新消息；向上阅读旧消息不会被拉走。
   useEffect(() => {
     const el = listRef.current;
-    if (!el) return;
+    if (!el || !nearBottom.current) return;
     // 走缓动引擎的坐标系：直接赋 scrollTop 会被下一帧的旧 target 拉回去（实测 345→0→900ms 又回 345）。
     // immediate 写位置，不产生一次追不上的平滑滚动。
     scrollInstant(el, el.scrollHeight);
-  }, [turns.length, busy, live?.events.length]);
+  }, [threadId, turns.length, busy, live?.events.length]);
 
   return (
     <div
       ref={listRef}
+      onScroll={event => { const el=event.currentTarget; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72; }}
       aria-live="polite"
       aria-relevant="additions text"
       data-smooth-scroll
@@ -100,7 +104,7 @@ export default function AgentThread({ padding = "px-4 py-4" }: { padding?: strin
               </div>
             ) : null}
 
-            {turn.data ? (
+            {turn.data && !turn.trace?.some(e=>e.kind==="discovery") ? (
               <div className="flex flex-wrap items-center gap-2 pl-8">
                 <button
                   onClick={() => applyFilter(turn.data!)}
@@ -126,6 +130,12 @@ export default function AgentThread({ padding = "px-4 py-4" }: { padding?: strin
               </div>
             ) : null}
 
+            {turn.trace?.some(e=>e.kind==="discovery") ? <div className="space-y-1.5 pl-8">
+              {turn.trace.filter(e=>e.kind==="discovery").map(e=><DiscoveryRow key={e.seq} event={e}/>)}
+              {turn.trace.some(e=>e.kind==="action"&&e.name==="add_subscription")&&<a className="inline-block rounded-full border border-line px-3 py-1.5 text-xs text-ink" href="/settings?section=sources">查看订阅</a>}
+            </div> : null}
+
+            {turn.trace?.some(e=>e.kind==="action"&&["create_watch_task","manage_watch_task","remember_preference","forget_preference","draft_plugin"].includes(e.name))&&<a href={turn.trace?.some(e=>e.name==="create_watch_task"||e.name==="manage_watch_task")?"/following?tab=tasks":turn.trace?.some(e=>e.name==="draft_plugin")?"/agent?view=drafts":"/agent?view=memory"} className="ml-8 inline-block rounded-full border border-line px-3 py-1.5 text-xs text-muted">查看相关内容</a>}
             {turn.trace?.length ? (
               <div className="pl-8">
                 <TraceDisclosure
@@ -215,6 +225,7 @@ function TraceDisclosure({
       event.kind === "step" ||
       event.kind === "action" ||
       event.kind === "need_confirm" ||
+      event.kind === "discovery" ||
       event.kind === "need_answer" ||
       event.kind === "error",
   ).length;

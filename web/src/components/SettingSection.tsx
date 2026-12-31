@@ -23,25 +23,31 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 export default function SettingSection({ id, title, desc, summary, open, onToggle, children }: Props) {
   const reduce = useReducedMotion();
   return (
-    <section id={id} className="scroll-mt-24 overflow-hidden rounded-card border border-line bg-paper">
+    <section id={id} className="of-panel scroll-mt-24 overflow-hidden">
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-wash/50"
+        aria-controls={id+"-settings-panel"}
+        className="flex w-full items-center gap-3 px-4 py-4 sm:px-5 text-left hover:bg-wash/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-3px]"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="text-[15px] font-semibold tracking-tight">{title}</span>
-            {open ? null : <ChevronDown size={13} className="text-fade opacity-0" aria-hidden />}
           </span>
-          {desc && !open ? <span className="mt-0.5 block truncate text-[12px] text-fade">{desc}</span> : null}
-          {!open && summary ? <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{summary}</span> : null}
+          <AnimatePresence initial={false}>
+            {!open && (desc || summary) ? <motion.span key="summary" className="block overflow-hidden"
+              initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}}
+              transition={{duration:reduce?0:0.2,ease:EASE}}>
+              {desc ? <span className="mt-0.5 block truncate text-[12px] text-fade">{desc}</span> : null}
+              {summary ? <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{summary}</span> : null}
+            </motion.span> : null}
+          </AnimatePresence>
         </span>
         <motion.span
           aria-hidden
           animate={{ rotate: open ? 180 : 0 }}
           transition={{ duration: reduce ? 0 : 0.22, ease: EASE }}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-muted"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-wash text-muted"
         >
           <ChevronDown size={14} />
         </motion.span>
@@ -51,6 +57,7 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
         {open ? (
           <motion.div
             key="body"
+            id={id+"-settings-panel"}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -60,7 +67,7 @@ export default function SettingSection({ id, title, desc, summary, open, onToggl
             }}
             style={{ overflow: "hidden" }}
           >
-            <div className="px-5 pb-5">{children}</div>
+            <div className="px-4 pb-5 sm:px-5">{children}</div>
           </motion.div>
         ) : null}
       </AnimatePresence>

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { motion, useIsPresent, useReducedMotion } from "framer-motion";
+import { DUR, EASE } from "../motion/tokens";
 import { useModalScope } from "../motion/useModalScope";
 
 export interface CardMenuItem {
@@ -34,7 +36,10 @@ export default function CardMenu({
   const hadFocus = useRef(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // 菜单开着时键盘归菜单：否则 [ / t / ? 会在菜单背后改布局、切主题
-  useModalScope(true);
+  const present=useIsPresent();
+  const reduce=useReducedMotion();
+  useModalScope(present);
+  useLayoutEffect(()=>{if(ref.current)ref.current.inert=!present;},[present]);
 
   useLayoutEffect(() => {
     const rect = anchor.getBoundingClientRect();
@@ -50,21 +55,23 @@ export default function CardMenu({
   // 菜单节点根本不存在 —— 在 layout effect 里同步 focus 会永远拿到 null，
   // 结果是菜单打开了、键盘却停在「更多操作」上（方向键也因此不动）。
   useEffect(() => {
-    if (!pos) return;
+    if (!pos || !present) return;
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     hadFocus.current = true;
-  }, [pos]);
+  }, [pos, present]);
 
   // 菜单关掉（Esc / 点外面 / 选了某一项）后焦点要回到那个「⋯」：
   // 菜单节点一卸载焦点就掉到 body，键盘用户得从头 Tab 一遍才能回到原处。
-  useEffect(
-    () => () => {
-      if (hadFocus.current) anchor.focus({ preventScroll: true });
-    },
-    [anchor],
-  );
+  useEffect(() => {
+    if (!present && hadFocus.current) {
+      if (document.activeElement === document.body || ref.current?.contains(document.activeElement)) anchor.focus({preventScroll:true});
+      hadFocus.current = false;
+    }
+    return () => { if (hadFocus.current && ref.current?.contains(document.activeElement)) anchor.focus({preventScroll:true}); };
+  }, [anchor,present]);
 
   useEffect(() => {
+    if (!present) return;
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
@@ -88,7 +95,7 @@ export default function CardMenu({
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("resize", close);
     };
-  }, [anchor, onClose]);
+  }, [anchor, onClose, present]);
 
   if (!pos) return null;
 
@@ -101,9 +108,14 @@ export default function CardMenu({
   };
 
   return createPortal(
-    <div
+    <motion.div
       ref={ref}
-      role="menu"
+      role={present?"menu":undefined}
+      aria-hidden={present?undefined:true}
+      initial={{opacity:0,y:reduce?0:-4,scale:reduce?1:.98}}
+      animate={{opacity:1,y:0,scale:1}}
+      exit={{opacity:0,y:reduce?0:-4,scale:reduce?1:.98}}
+      transition={{duration:reduce?0:DUR.fast,ease:EASE}}
       aria-label="卡片操作"
       style={{ left: pos.left, top: pos.top, "--item-h": ITEM_H + "px" } as React.CSSProperties}
       onKeyDown={(event) => {
@@ -115,7 +127,7 @@ export default function CardMenu({
           move(-1);
         }
       }}
-      className="rise fixed z-50 w-[196px] rounded-xl border border-line bg-paper p-1 shadow-[0_16px_40px_rgba(26,22,14,0.18)]"
+      className={"fixed z-50 w-[196px] rounded-xl border border-line bg-paper p-1 shadow-pop "+(present?"":"pointer-events-none")}
     >
       {items.map((item) => (
         <button
@@ -136,7 +148,7 @@ export default function CardMenu({
           {item.label}
         </button>
       ))}
-    </div>,
+    </motion.div>,
     document.body,
   );
 }

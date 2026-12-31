@@ -80,7 +80,29 @@ export const revealPopMs = (count: number) =>
 
 /** 切页：进来的一页从行进方向偏一点再归位，退出的反向淡出。 */
 export const pageVariants = (dir: 1 | -1) => ({
-  initial: { opacity: 0, y: 14 * dir, scale: 0.995 },
+  initial: { opacity: 0.65, y: 6 * dir, scale: 0.998 },
   animate: { opacity: 1, y: 0, scale: 1 },
   exit: { opacity: 0, y: -10 * dir, scale: 0.995 },
 });
+
+/** 顶栏顺序与真实导航一致；作者/详情是更深一层，返程向左。 */
+const ROUTES = ["/", "/following", "/agent", "/collect", "/settings"];
+function routeRank(path: string): number {
+  const root = "/" + path.split("/")[1];
+  const normalized = root === "/sources" || root === "/market" ? "/settings" :
+    root === "/workbench" ? "/following" : root;
+  const index = ROUTES.indexOf(normalized);
+  return index < 0 ? ROUTES.length : index;
+}
+export function routeDirection(from: string, to: string): -1 | 0 | 1 {
+  if (from === to) return 0;
+  return routeRank(to) >= routeRank(from) ? 1 : -1;
+}
+
+/** 路由视差：标题先到，操作栏其次，主要内容稍远、稍慢。小屏统一缩短行程。 */
+export const ROUTE_PARALLAX = {
+  heading: { distance: 16, duration: DUR.page },
+  controls: { distance: 26, duration: DUR.page + 0.04 },
+  content: { distance: 42, duration: DUR.page + 0.10 },
+  narrowScale: 0.55,
+} as const;

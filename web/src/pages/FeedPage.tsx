@@ -4,11 +4,12 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { ArrowUp, Bookmark, Loader2, RefreshCw, Star } from "lucide-react";
 import type { OutletCtx } from "../App";
-import { prefetchDetail, useFeed, type FeedItem } from "../api";
+import { getJSON, prefetchDetail, useFeed, type FeedItem } from "../api";
 import { DEMO } from "../demo";
 import Card from "../components/Card";
 import Chips from "../components/Chips";
 import ColsPicker from "../components/ui/ColsPicker";
+import RssSourcePicker, { type RssSourceOption } from "../components/ui/RssSourcePicker";
 import { useGridCols, type ColsChoice } from "../layout/useGridCols";
 import { itemPageLoaded, loadItemPage } from "../pages/itemPageLoader";
 import { runNav } from "../motion/nav";
@@ -23,12 +24,18 @@ export default function FeedPage({ ctx }: Props) {
   // 筛选条件是 URL 的一部分：刷新、分享链接、从详情页返回都还认得这套条件
   const [params, setParams] = useSearchParams();
   const selected = useMemo(() => (params.get("p") ?? "").split(",").filter(Boolean), [params]);
+  const sourceId = params.get("source") ?? "";
+  const [rssSources, setRssSources] = useState<RssSourceOption[]>([]);
+  useEffect(() => { if (!DEMO) void getJSON<{sources:RssSourceOption[]}>("/api/rss/sources?metadata_only=true").then(r=>setRssSources(r.sources)).catch(()=>{}); }, [ctx.reloadKey]);
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const range: "all" | "today" = params.get("range") === "today" ? "today" : "all";
+  const explicitSince= Number(params.get("since") || 0);
   const savedOnly = params.get("saved") === "1";
   const patch = (next: {
     platforms?: string[];
+    sourceId?: string;
+    sinceAt?: number;
     keyword?: string;
     sort?: string;
     range?: "all" | "today";
@@ -36,8 +43,12 @@ export default function FeedPage({ ctx }: Props) {
   }) => {
     const sp = new URLSearchParams(params);
     if (next.platforms) {
+      if (next.sourceId === undefined) sp.delete("source");
       if (next.platforms.length) sp.set("p", next.platforms.join(","));
       else sp.delete("p");
+    }
+    if (next.sourceId !== undefined) {
+      if (next.sourceId) sp.set("source", next.sourceId); else sp.delete("source");
     }
     if (next.keyword !== undefined) {
       if (next.keyword.trim()) sp.set("q", next.keyword);
@@ -48,8 +59,12 @@ export default function FeedPage({ ctx }: Props) {
       else sp.delete("sort");
     }
     if (next.range !== undefined) {
+      sp.delete("since");
       if (next.range === "today") sp.set("range", "today");
       else sp.delete("range");
+    }
+    if (next.sinceAt !== undefined) {
+      if (next.sinceAt > 0) sp.set("since", String(next.sinceAt)); else sp.delete("since");
     }
     if (next.saved !== undefined) {
       if (next.saved) sp.set("saved", "1");
@@ -136,14 +151,15 @@ export default function FeedPage({ ctx }: Props) {
 
   const activeSort = sort || ctx.settings?.settings.default_sort || "freshness";
   const since = useMemo(() => {
+    if (explicitSince > 0) return explicitSince;
     if (range !== "today") return null;
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return Math.floor(d.getTime() / 1000);
-  }, [range]);
+  }, [range, explicitSince]);
   const query = useMemo(
-    () => ({ platforms: selected, kind: "", sort: activeSort, q, since, saved: savedOnly }),
-    [selected, activeSort, q, since, savedOnly],
+    () => ({ platforms: selected, kind: "", sort: activeSort, q, since, saved: savedOnly, sourceId }),
+    [selected, activeSort, q, since, savedOnly, sourceId],
   );
   const feed = useFeed(query, ctx.reloadKey, ctx.autoKey);
   // 列数按网格实测宽度算（侧栏开合、窗口缩放都走这条），不再用 md:/xl: 视口断点
@@ -560,12 +576,14 @@ export default function FeedPage({ ctx }: Props) {
   useEffect(() => {
     const onFilter = (event: Event) => {
       const detail = (event as CustomEvent).detail as {
-        platforms?: string[]; keyword?: string; range?: "today" | "all"; sort?: string;
+        platforms?: string[]; sourceId?: string; sinceAt?: number; keyword?: string; range?: "today" | "all"; sort?: string;
       } | undefined;
       if (!detail) return;
       // 胶囊支持多选后，AI 给出的平台可以原样落进来（同一件事在几个平台上都有时更好对照）
       patch({
         platforms: Array.isArray(detail.platforms) ? detail.platforms : [],
+        sourceId: detail.sourceId || "",
+        sinceAt: detail.sinceAt || 0,
         keyword: typeof detail.keyword === "string" ? detail.keyword : "",
         range: detail.range === "today" ? "today" : "all",
         ...(detail.sort ? { sort: detail.sort } : {}),
@@ -573,7 +591,7 @@ export default function FeedPage({ ctx }: Props) {
     };
     window.addEventListener("onefeed:filter", onFilter);
     return () => window.removeEventListener("onefeed:filter", onFilter);
-  }, []);
+  }, [params]);
 
   useEffect(() => {
     document.title = ctx.summary?.total ? "OneFeed · " + ctx.summary.total + " 条" : "OneFeed";
@@ -610,7 +628,7 @@ export default function FeedPage({ ctx }: Props) {
   // 底部给 AI 胶囊和渐隐层留出位置，最后一行卡片能滚到它上面
   return (
     <div className="pb-32">
-      <section className="flex flex-wrap items-center gap-3 pt-6">
+      <section data-feed-controls="" className="flex flex-wrap items-center gap-3 pt-6">
         <h1 className="font-display text-[15px] font-semibold tracking-tight">
           {savedOnly ? "我的收藏" : active ? "筛选结果" : range === "today" ? "今天" : "全部内容"}
         </h1>
@@ -667,13 +685,22 @@ export default function FeedPage({ ctx }: Props) {
         </span>
       </section>
 
-      <section className="mt-4">
-        <Chips
-          selected={selected}
-          counts={counts}
-          total={ctx.summary?.total ?? 0}
-          platforms={chipPlatforms}
-          onChange={(ids) => patch({ platforms: ids, keyword: "" })}
+      {/* 平台与订阅来源是同一级筛选：来源槽始终固定在右端，切换不增减行。 */}
+      <section data-feed-source-row="" className="mt-4 flex min-w-0 items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0 flex-1">
+          <Chips
+            selected={selected}
+            counts={counts}
+            total={ctx.summary?.total ?? 0}
+            platforms={chipPlatforms}
+            onChange={(ids) => patch({ platforms: ids, keyword: "" })}
+          />
+        </div>
+        <RssSourcePicker
+          active={Boolean(sourceId) || selected.includes("rss")}
+          value={sourceId}
+          sources={rssSources}
+          onChange={(id) => patch({sourceId: id, platforms: ["rss"]})}
         />
       </section>
 
@@ -697,7 +724,7 @@ export default function FeedPage({ ctx }: Props) {
 
       {/* 换筛选后要立刻有动静：之前这一整屏到新数据回来之前一动不动，
           体感就是「点了没反应」，实测首帧要等 1 秒。 */}
-      <p className="mt-4 min-h-[20px] text-[13px] leading-relaxed text-muted" aria-live="polite">
+      <p data-feed-summary="" className="mt-4 h-10 line-clamp-2 text-[13px] leading-5 text-muted sm:h-5 sm:line-clamp-1" aria-live="polite">
         {feed.loading && feed.items.length > 0
           ? "正在按新条件筛…"
           : feed.loading && feed.items.length === 0
@@ -824,7 +851,7 @@ export default function FeedPage({ ctx }: Props) {
           {savedOnly ? (
             <button
               onClick={() => patch({ saved: false })}
-              className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg"
+              className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg"
             >
               看全部内容
             </button>
@@ -837,7 +864,7 @@ export default function FeedPage({ ctx }: Props) {
             // 空态给的动作要和原因对上：筛选出 0 条时，刷新不会让结果出现，清条件才会
             <button
               onClick={() => patch({ platforms: [], keyword: "", range: "all", sort: "", saved: false })}
-              className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg"
+              className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg"
             >
               清空筛选条件
             </button>
@@ -860,7 +887,7 @@ export default function FeedPage({ ctx }: Props) {
                 </li>
                 <li>3. 回来点下面的「现在刷新一轮」</li>
               </ol>
-              <button onClick={ctx.refresh} className="mt-4 rounded-lg bg-solid px-4 py-2 text-[13px] text-solid-fg">
+              <button onClick={ctx.refresh} className="mt-4 rounded-full bg-solid px-4 py-2 text-[13px] text-solid-fg">
                 现在刷新一轮
               </button>
             </>

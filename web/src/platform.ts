@@ -5,6 +5,7 @@ export interface PlatformMeta {
 }
 
 export const PLATFORMS: PlatformMeta[] = [
+  { id: "rss", label: "RSS 订阅", tint: "#ea580c" },
   { id: "bilibili", label: "B 站", tint: "#00A1D6" },
   { id: "xiaohongshu", label: "小红书", tint: "#FF2442" },
   { id: "douyin", label: "抖音", tint: "#FE2C55" },

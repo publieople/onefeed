@@ -118,6 +118,37 @@ def test_trigger_skips_a_platform_that_just_ran():
     assert state["done"] == state["total"] == 1
 
 
+def test_concurrent_discovery_never_reports_the_same_directory_as_duplicate():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    root = Path(tempfile.mkdtemp(prefix="onefeed-plugin-discovery-"))
+    first = root / "one"
+    first.mkdir()
+    (first / "plugin.json").write_text("{}", encoding="utf-8")
+    host = PluginHost(plugins_dir=root)
+    barrier = Barrier(2)
+
+    def interleaved(*_args, **_kwargs):
+        barrier.wait(timeout=4)
+        return SimpleNamespace(id="same")
+
+    with patch("plugin_runtime.host.load_manifest", side_effect=interleaved):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: host.discover(), range(2)))
+    assert [[m.id for m in result] for result in results] == [["same"], ["same"]]
+    assert host.errors == [], host.errors
+    assert host.get("same").id == "same"
+    second = root / "two"
+    second.mkdir()
+    (second / "plugin.json").write_text("{}", encoding="utf-8")
+    with patch("plugin_runtime.host.load_manifest", return_value=SimpleNamespace(id="same")):
+        assert len(host.discover()) == 1
+        assert len(host.errors) == 1 and "重复" in host.errors[0]
+
+
 def test_trigger_survives_a_missing_plugin_dir():
     # CI 里没有仓库内的 plugins/：触发采集不能因为「发现插件失败」整段 500。
     # 显式点名平台时，冷却仍要照常算，错误记在 host.errors 里交给插件页。

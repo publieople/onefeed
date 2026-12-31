@@ -16,6 +16,8 @@ export default {
         solid: "rgb(var(--c-solid) / <alpha-value>)",
         "solid-fg": "rgb(var(--c-solid-fg) / <alpha-value>)",
         accent: "rgb(var(--c-accent) / <alpha-value>)",
+        selection: "rgb(var(--c-selection) / <alpha-value>)",
+        "selection-fg": "rgb(var(--c-selection-fg) / <alpha-value>)",
         danger: "rgb(var(--c-danger) / <alpha-value>)",
         "danger-fg": "rgb(var(--c-danger-fg) / <alpha-value>)",
       },
@@ -24,7 +26,7 @@ export default {
         // 纸上主题的标题字：宋体/衬线。本机有 Noto Serif SC，回落到系统宋体
         display: ['"Noto Serif SC"', '"Songti SC"', '"SimSun"', "Georgia", "serif"],
       },
-      borderRadius: { card: "6px" },
+      borderRadius: { card: "var(--radius-card)", group: "var(--radius-group)", panel: "var(--radius-panel)" },
       boxShadow: { card: "var(--shadow-card)", pop: "var(--shadow-pop)" },
     },
   },
